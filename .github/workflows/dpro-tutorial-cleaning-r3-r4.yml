@@ -1,0 +1,181 @@
+name: DPRO Tutorial CLEANING R3-R4
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/dpro-tutorial-cleaning-r3-r4.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  r3-r4:
+    runs-on: ubuntu-latest
+    env:
+      NODE_PATH: /tmp/dpro-qa/node_modules
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: R3 entry source gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          ACCEPTED='a2ec77bea0462d8ab677b5b7b4974e86f2679ae4'
+          ACCEPTED_TREE='ed6597f0a8d3301489a32d15f49931ba23f5f499'
+          git merge-base --is-ancestor "$ACCEPTED" HEAD
+          test "$(git rev-parse "$ACCEPTED^{tree}")" = "$ACCEPTED_TREE"
+          CHANGED="$(git diff --name-only "$ACCEPTED"..HEAD)"
+          if printf '%s\n' "$CHANGED" | grep -Ev '^\.github/workflows/dpro-tutorial-cleaning-r3-r4\.yml$' | grep -q .; then
+            echo "Unexpected pre-R3 source divergence:"
+            printf '%s\n' "$CHANGED"
+            exit 2
+          fi
+          test ! -f index.html
+          echo "entry_head=$(git rev-parse HEAD)"
+          echo "accepted_tree=$ACCEPTED_TREE"
+
+      - name: Expand QA and Tutorial working payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/dpro-cleaning-payload.b64 <<'PAYLOAD'
+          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
+          PAYLOAD
+          base64 -d /tmp/dpro-cleaning-payload.b64 > /tmp/dpro-cleaning-payload.tgz
+          tar -xzf /tmp/dpro-cleaning-payload.tgz
+          node --check tutorial-cleaning-data.js
+          node --check tutorial-cleaning.js
+          node --check .github/qa/cleaning-baseline.js
+          node --check .github/qa/cleaning-r3.js
+          node --check .github/qa/cleaning-r4.js
+          node --check .github/qa/cleaning-live.js
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Playwright browser QA
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/dpro-qa
+          cd /tmp/dpro-qa
+          npm init -y >/dev/null 2>&1
+          npm install playwright@1.55.0 >/dev/null 2>&1
+          npx playwright install --with-deps chromium >/dev/null
+
+      - name: Start local product server
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8765 --bind 127.0.0.1 >/tmp/dpro-http.log 2>&1 &
+          echo $! >/tmp/dpro-http.pid
+          sleep 1
+
+      - name: Pre-Tutorial browser baseline 1440 1024 390 320
+        run: node .github/qa/cleaning-baseline.js
+
+      - name: Apply R3 exactly-10 First10 loaders
+        shell: python
+        run: |
+          from pathlib import Path
+          pages = ['demo-guide.html','reception.html','item-photo-ipad.html','staff.html','member.html','owner-ipad.html','owner-followup.html']
+          css = '  <link rel="stylesheet" href="tutorial-cleaning.css?v=cleaning-tutorial-v1-1" data-dpro-tutorial="cleaning-v1-1">\n'
+          js = '  <script src="tutorial-cleaning-data.js?v=cleaning-tutorial-v1-1" data-dpro-tutorial="cleaning-v1-1"></script>\n  <script src="tutorial-cleaning.js?v=cleaning-tutorial-v1-1" data-dpro-tutorial="cleaning-v1-1"></script>\n'
+          for name in pages:
+              p = Path(name)
+              s = p.read_text(encoding='utf-8')
+              if 'tutorial-cleaning.css?v=cleaning-tutorial-v1-1' not in s:
+                  if '</head>' not in s: raise SystemExit(f'missing </head>: {name}')
+                  s = s.replace('</head>', css + '</head>', 1)
+              if 'tutorial-cleaning.js?v=cleaning-tutorial-v1-1' not in s:
+                  if '</body>' not in s: raise SystemExit(f'missing </body>: {name}')
+                  s = s.replace('</body>', js + '</body>', 1)
+              p.write_text(s, encoding='utf-8')
+
+      - name: R3 loader-only product diff guard
+        shell: python
+        run: |
+          from pathlib import Path
+          import subprocess
+          accepted='a2ec77bea0462d8ab677b5b7b4974e86f2679ae4'
+          pages=['demo-guide.html','reception.html','item-photo-ipad.html','staff.html','member.html','owner-ipad.html','owner-followup.html']
+          css='  <link rel="stylesheet" href="tutorial-cleaning.css?v=cleaning-tutorial-v1-1" data-dpro-tutorial="cleaning-v1-1">\n'
+          js='  <script src="tutorial-cleaning-data.js?v=cleaning-tutorial-v1-1" data-dpro-tutorial="cleaning-v1-1"></script>\n  <script src="tutorial-cleaning.js?v=cleaning-tutorial-v1-1" data-dpro-tutorial="cleaning-v1-1"></script>\n'
+          for name in pages:
+              base=subprocess.check_output(['git','show',f'{accepted}:{name}'], text=True)
+              now=Path(name).read_text(encoding='utf-8')
+              if now.count('data-dpro-tutorial="cleaning-v1-1"') != 3:
+                  raise SystemExit(f'loader count mismatch: {name}')
+              stripped=now.replace(css,'',1).replace(js,'',1)
+              if stripped != base:
+                  raise SystemExit(f'non-loader product diff detected: {name}')
+          runtime=Path('tutorial-cleaning.js').read_text(encoding='utf-8')
+          for forbidden in ['fetch(', 'XMLHttpRequest', '.click(']:
+              if forbidden in runtime:
+                  raise SystemExit(f'forbidden Tutorial mutation primitive: {forbidden}')
+          print('R3 diff guard PASS: seven product files contain loaders only; Tutorial network mutation primitives absent')
+
+      - name: R3 browser QA STANDARD V1.1
+        run: node .github/qa/cleaning-r3.js
+
+      - name: Apply R4 Guide Center after R3 PASS
+        run: cp .github/qa/tutorial-guide-template.html tutorial-guide.html
+
+      - name: R4 Guide Center browser QA
+        run: node .github/qa/cleaning-r4.js
+
+      - name: Forward-only re-fetch gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$(git rev-parse HEAD)"
+          git diff --check
+
+      - name: Commit R3-R4 only after both QA PASS
+        id: commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add tutorial-cleaning-data.js tutorial-cleaning.css tutorial-cleaning.js tutorial-guide.html demo-guide.html reception.html item-photo-ipad.html staff.html member.html owner-ipad.html owner-followup.html
+          git commit -m "DPRO TUTORIAL CLEANING R3-R4 First10 + Guide Center"
+          FINAL_SHA="$(git rev-parse HEAD)"
+          echo "final_sha=$FINAL_SHA" >> "$GITHUB_OUTPUT"
+          git push origin HEAD:main
+
+      - name: Wait for exact LIVE Pages content
+        shell: bash
+        env:
+          LIVE_BASE: https://dpromstk2000-lab.github.io/dpro-cleaning-line-liff
+        run: |
+          set -euo pipefail
+          SHA='${{ steps.commit.outputs.final_sha }}'
+          ok=0
+          for i in $(seq 1 72); do
+            if curl -fsS "$LIVE_BASE/tutorial-cleaning-data.js?sha=$SHA&n=$i" | grep -q 'CLEANING_FIRST10_V1_1' \
+              && curl -fsS "$LIVE_BASE/demo-guide.html?sha=$SHA&n=$i" | grep -q 'tutorial-cleaning.js?v=cleaning-tutorial-v1-1' \
+              && curl -fsS "$LIVE_BASE/tutorial-guide.html?sha=$SHA&n=$i" | grep -q 'GUIDE CENTER / STANDARD V1.1'; then
+              ok=1
+              break
+            fi
+            sleep 5
+          done
+          test "$ok" = 1
+          echo "LIVE Pages exact Tutorial content visible for $SHA"
+
+      - name: LIVE Pages browser QA exact First10 and Guide Center
+        run: node .github/qa/cleaning-live.js
+
+      - name: Upload R3-R4 QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dpro-tutorial-cleaning-r3-r4-qa
+          path: /tmp/dpro-qa/*.json
+          if-no-files-found: warn
