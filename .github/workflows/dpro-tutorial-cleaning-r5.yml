@@ -1,0 +1,312 @@
+name: DPRO Tutorial CLEANING R5 Print Manuals
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/dpro-tutorial-cleaning-r5.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  r5-print-manuals:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      ACCEPTED_R4: 7fe925afbb20c4c4668bd8b49fbde8479c635513
+      PUBLIC_BASE: https://dpromstk2000-lab.github.io/dpro-cleaning-line-liff
+      QUICK_PDF: DPRO_TUTORIAL_CLEANING_QUICK_START_V1.0.pdf
+      QUICK_PNG: DPRO_TUTORIAL_CLEANING_QUICK_START_V1.0.png
+      DETAIL_PDF: DPRO_TUTORIAL_CLEANING_DETAILED_MANUAL_V1.0.pdf
+      DETAIL_PNG: DPRO_TUTORIAL_CLEANING_DETAILED_MANUAL_V1.0.png
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: R5 newest-main forward-only gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          git merge-base --is-ancestor "$ACCEPTED_R4" HEAD
+          CHANGED="$(git diff --name-only "$ACCEPTED_R4"..HEAD)"
+          if printf '%s\n' "$CHANGED" | grep -Ev '^\.github/workflows/dpro-tutorial-cleaning-r5\.yml$' | grep -q .; then
+            echo 'Unexpected source divergence before R5:'
+            printf '%s\n' "$CHANGED"
+            exit 2
+          fi
+          test -f tutorial-cleaning-data.js
+          test -f tutorial-cleaning.js
+          test -f tutorial-cleaning.css
+          test -f tutorial-guide.html
+          test "$(grep -o "id:[0-9]\+" tutorial-cleaning-data.js | wc -l)" -eq 10
+          echo "r5_entry_head=$(git rev-parse HEAD)"
+          echo "r5_entry_tree=$(git rev-parse HEAD^{tree})"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install browser and PDF QA tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -y
+          sudo apt-get install -y poppler-utils zbar-tools fonts-noto-cjk
+          mkdir -p /tmp/dpro-r5/npm
+          cd /tmp/dpro-r5/npm
+          npm init -y >/dev/null 2>&1
+          npm install playwright >/dev/null
+          npx playwright install chromium --with-deps
+          python -m pip install --quiet qrcode[pil] Pillow
+
+      - name: Capture current LIVE screenshots only
+        shell: bash
+        env:
+          NODE_PATH: /tmp/dpro-r5/npm/node_modules
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/dpro-r5/screens
+          cat > /tmp/dpro-r5/capture.mjs <<'NODE'
+          import { chromium } from 'playwright';
+          import fs from 'fs';
+          const base=process.env.PUBLIC_BASE;
+          const steps=[
+            [1,'demo-guide.html?v=cleaning-18','.hero-actions .button-ghost','.hero-actions'],
+            [2,'reception.html?v=cleaning-18','#adminKey','.system-strip'],
+            [3,'reception.html?v=cleaning-18','#customerSearch','#searchButton'],
+            [4,'reception.html?v=cleaning-18','#addItemButton','#items'],
+            [5,'reception.html?v=cleaning-18','#submitButton','#summaryTotal'],
+            [6,'item-photo-ipad.html?v=cleaning-18','#searchInput','.capture-layout'],
+            [7,'staff.html?v=cleaning-18','.board-shell','.summary-grid'],
+            [8,'member.html?token=demo-cleaning-member-003&v=cleaning-18','.member-card','.order-list'],
+            [9,'owner-ipad.html?v=cleaning-18','.workspace','.summary-grid'],
+            [10,'owner-followup.html?v=cleaning-18','#list','.summary']
+          ];
+          const browser=await chromium.launch({headless:true});
+          const ctx=await browser.newContext({viewport:{width:1180,height:860}, deviceScaleFactor:1});
+          await ctx.route('**/*', route => {
+            const m=route.request().method();
+            if (['POST','PUT','PATCH','DELETE'].includes(m)) return route.abort();
+            return route.continue();
+          });
+          const errors=[]; const results=[];
+          for(const [id,path,sel,fallback] of steps){
+            const page=await ctx.newPage();
+            page.on('pageerror',e=>errors.push({id,type:'pageerror',message:String(e)}));
+            const url=`${base}/${path}`;
+            const res=await page.goto(url,{waitUntil:'domcontentloaded',timeout:60000});
+            if(!res || res.status()>=400) throw new Error(`HTTP ${res?.status()} ${url}`);
+            await page.waitForTimeout(1200);
+            let loc=page.locator(sel).first();
+            if(await loc.count()===0) loc=page.locator(fallback).first();
+            if(await loc.count()===0) throw new Error(`Missing target step ${id}: ${sel} / ${fallback}`);
+            await loc.scrollIntoViewIfNeeded();
+            await page.waitForTimeout(250);
+            await page.screenshot({path:`/tmp/dpro-r5/screens/step-${String(id).padStart(2,'0')}.png`,fullPage:false});
+            const bodyText=(await page.locator('body').innerText()).slice(0,100000);
+            const suspicious=[...bodyText.matchAll(/(?:[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|0\d{1,4}-?\d{1,4}-?\d{3,4})/g)].map(m=>m[0]);
+            results.push({id,url,status:res.status(),target:sel,fallback,suspiciousTextPatterns:[...new Set(suspicious)].slice(0,20)});
+            await page.close();
+          }
+          await browser.close();
+          fs.writeFileSync('/tmp/dpro-r5/live-screenshot-evidence.json',JSON.stringify({standard:'V1.1',exactly10:steps.length,businessMutation:0,results,errors},null,2));
+          if(errors.length) throw new Error(`LIVE screenshot page errors: ${errors.length}`);
+          NODE
+          node /tmp/dpro-r5/capture.mjs
+          test "$(find /tmp/dpro-r5/screens -name 'step-*.png' | wc -l)" -eq 10
+
+      - name: Generate exact QR assets and manuals
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/dpro-r5/qr /tmp/dpro-r5/manual
+          python - <<'PY'
+          import qrcode, os, json
+          base=os.environ['PUBLIC_BASE']
+          urls={
+            'first10': base+'/demo-guide.html?v=cleaning-18&tutorial=start',
+            'guide': base+'/tutorial-guide.html?v=cleaning-tutorial-v1-1'
+          }
+          for k,u in urls.items():
+              q=qrcode.QRCode(version=None,error_correction=qrcode.constants.ERROR_CORRECT_M,box_size=8,border=3)
+              q.add_data(u); q.make(fit=True)
+              q.make_image(fill_color='black',back_color='white').save(f'/tmp/dpro-r5/qr/{k}.png')
+          open('/tmp/dpro-r5/qr/expected.json','w').write(json.dumps(urls,ensure_ascii=False,indent=2))
+          PY
+          cat > /tmp/dpro-r5/manual/quick.html <<'HTML'
+          <!doctype html><html lang="ja"><head><meta charset="utf-8"><style>
+          @page{size:A4 portrait;margin:9mm}*{box-sizing:border-box}body{margin:0;color:#173543;font-family:"Noto Sans CJK JP","Yu Gothic",Meiryo,sans-serif;background:#fff}.page{height:279mm;overflow:hidden;display:flex;flex-direction:column}.hero{padding:9mm;border-radius:7mm;color:white;background:linear-gradient(135deg,#05636d,#087f8c)}.eyebrow{font-size:8pt;font-weight:800;letter-spacing:.14em}.hero h1{font-size:23pt;line-height:1.25;margin:2mm 0 0}.hero p{font-size:9pt;line-height:1.6;margin:2mm 0 0;opacity:.92}.main{display:grid;grid-template-columns:1.05fr .95fr;gap:5mm;margin-top:5mm;min-height:0;flex:1}.steps{display:grid;grid-template-columns:1fr 1fr;gap:2.2mm}.step{border:1px solid #d7e4e9;border-radius:3mm;padding:2.6mm;background:#fff}.no{font-size:7pt;color:#087f8c;font-weight:900}.step b{display:block;font-size:8.5pt;line-height:1.35;margin-top:.5mm}.side{display:flex;flex-direction:column;gap:3mm}.shot{border:1px solid #d7e4e9;border-radius:3mm;overflow:hidden;background:#edf5f7;padding:2mm}.shot img{display:block;width:100%;max-height:94mm;object-fit:contain;background:#fff}.qrrow{display:grid;grid-template-columns:1fr 1fr;gap:2mm}.qr{border:1px solid #d7e4e9;border-radius:3mm;padding:2mm;text-align:center}.qr img{width:27mm;height:27mm}.qr b{font-size:7.5pt;display:block}.qr small{font-size:6pt;color:#667b84;line-height:1.25;display:block}.safe{margin-top:2mm;padding:2.5mm;border-radius:2.5mm;background:#fff6df;color:#715218;font-size:6.8pt;line-height:1.45}.foot{font-size:6.3pt;color:#6a7f89;margin-top:2mm}
+          </style></head><body><section class="page"><div class="hero"><div class="eyebrow">DPRO TUTORIAL / CLEANING / STANDARD V1.1</div><h1>クリーニング LINE<br>Quick Start</h1><p>First10 exactly 10で、受付から未受取フォローまでを安全に体験します。チュートリアルは業務操作を自動実行しません。</p></div><div class="main"><div class="steps" id="steps"></div><div class="side"><div class="shot"><img src="../screens/step-01.png"><div style="font-size:6.5pt;color:#667b84;margin-top:1mm">Current LIVE demo / captured during R5 QA</div></div><div class="qrrow"><div class="qr"><img src="../qr/first10.png"><b>First10を開始</b><small>公開デモから10ステップ</small></div><div class="qr"><img src="../qr/guide.png"><b>Guide Center</b><small>10ステップを一覧確認</small></div></div><div class="safe"><b>安全ルール</b><br>実在する個人情報は入力しないでください。注文作成、カメラ起動、ファイル選択、工程変更、支払い選択、受け渡し完了、通知などはチュートリアルが自動実行しません。</div></div></div><div class="foot">DPRO Tutorial CLEANING - Quick Start V1.0 / A4 portrait / generated from current STANDARD V1.1</div></section><script>
+          const titles=['まず全体の流れを確認','デモ接続を確認','お客様を検索','預かり品を追加','受付内容を最終確認','品物の状態を写真で残す','作業工程を追う','お客様側の仕上がりを確認','受け渡し前に品物と支払いを照合','未受取・長期保管を確認'];
+          document.getElementById('steps').innerHTML=titles.map((t,i)=>`<div class="step"><span class="no">STEP ${String(i+1).padStart(2,'0')} / 10</span><b>${t}</b></div>`).join('');
+          </script></body></html>
+          HTML
+          cat > /tmp/dpro-r5/manual/detail.html <<'HTML'
+          <!doctype html><html lang="ja"><head><meta charset="utf-8"><style>
+          @page{size:A4 portrait;margin:9mm}*{box-sizing:border-box}body{margin:0;color:#173543;font-family:"Noto Sans CJK JP","Yu Gothic",Meiryo,sans-serif;background:#fff}.page{height:279mm;overflow:hidden;page-break-after:always;display:flex;flex-direction:column}.page:last-child{page-break-after:auto}.hero{padding:11mm;border-radius:7mm;color:#fff;background:linear-gradient(135deg,#05636d,#087f8c)}.eyebrow{font-size:8pt;font-weight:900;letter-spacing:.14em}.hero h1{font-size:25pt;line-height:1.25;margin:2mm 0}.hero p{font-size:9.5pt;line-height:1.65;margin:0;opacity:.93}.covergrid{display:grid;grid-template-columns:1.1fr .9fr;gap:5mm;margin-top:6mm}.covergrid img.live{width:100%;max-height:125mm;object-fit:contain;border:1px solid #d7e4e9;border-radius:4mm}.qrs{display:grid;gap:4mm}.qr{border:1px solid #d7e4e9;border-radius:4mm;padding:4mm;text-align:center}.qr img{width:38mm;height:38mm}.qr b{display:block;font-size:9pt}.qr small{display:block;color:#667b84;font-size:7pt;line-height:1.4}.safe{margin-top:5mm;padding:4mm;border:1px solid #e6c884;border-radius:4mm;background:#fff6df;color:#715218;font-size:8pt;line-height:1.7}.pairhead{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:2px solid #087f8c;padding-bottom:2mm;margin-bottom:4mm}.pairhead h2{margin:0;font-size:18pt}.pairhead span{font-size:8pt;color:#667b84}.stepblock{border:1px solid #d7e4e9;border-radius:4mm;padding:4mm;margin-bottom:4mm;min-height:124mm;display:grid;grid-template-columns:.92fr 1.08fr;gap:4mm}.copy .num{font-size:8pt;color:#087f8c;font-weight:900;letter-spacing:.08em}.copy h3{font-size:14pt;line-height:1.35;margin:1.2mm 0 2mm}.copy p{font-size:8.2pt;line-height:1.65;margin:0 0 2.5mm}.note{padding:2.5mm;border-radius:2.5mm;background:#e7f5f6;color:#315a64;font-size:7.4pt;line-height:1.55}.shot img{width:100%;height:104mm;object-fit:contain;background:#edf5f7;border:1px solid #d7e4e9;border-radius:3mm}.shot small{font-size:6.5pt;color:#667b84}.foot{margin-top:auto;font-size:6.3pt;color:#6a7f89}
+          </style></head><body>
+          <section class="page"><div class="hero"><div class="eyebrow">DPRO TUTORIAL / CLEANING / STANDARD V1.1</div><h1>クリーニング LINE<br>Detailed Manual</h1><p>R4 Guide Centerと同じFirst10 exactly 10を基準に、各画面の目的と安全な確認ポイントをまとめています。</p></div><div class="covergrid"><img class="live" src="../screens/step-01.png"><div class="qrs"><div class="qr"><img src="../qr/first10.png"><b>First10を開始</b><small>現在の公開デモで10ステップを開始</small></div><div class="qr"><img src="../qr/guide.png"><b>Guide Center</b><small>First10と同じ10項目を一覧表示</small></div></div></div><div class="safe"><b>business mutation 0</b><br>チュートリアルは注文作成、カメラ/ファイル選択、写真登録、工程ステータス更新、支払い選択、受け渡し完了、通知、設定変更を自動実行しません。実在する個人情報は入力しないでください。</div><div class="foot">DPRO Tutorial CLEANING - Detailed Manual V1.0 / Cover / A4 portrait</div></section>
+          <div id="pages"></div>
+          <script>
+          const steps=[
+          {t:'まず全体の流れを確認',b:'公開デモは6つの業務画面をつないで確認します。店頭受付から「預かる→返す」までの全体像を確認します。',n:'次へでは受付画面へ移動するだけで、商品操作やデータ更新は行いません。'},
+          {t:'デモ接続を確認',b:'デモ管理コード1234と店舗コード cleaning_demo を確認します。',n:'チュートリアルは値を書き換えたり、接続操作を自動実行したりしません。'},
+          {t:'お客様を検索',b:'氏名・会員番号・電話番号でお客様を検索する場所を確認します。',n:'実在する個人情報ではなく、架空のデモデータだけを使用します。'},
+          {t:'預かり品を追加',b:'複数の預かり品、加工・オプション、仕上がり予定日、状態メモの入力場所を確認します。',n:'＋品物を追加などの業務ボタンをチュートリアルが自動クリックすることはありません。'},
+          {t:'受付内容を最終確認',b:'数量・オプション・受付合計と、受付完了ボタンの位置を確認します。',n:'受付完了は実行せず、注文を作成しません。'},
+          {t:'品物の状態を写真で残す',b:'注文選択、品物選択、カメラ/ライブラリ、写真種別、登録の流れを確認します。',n:'カメラ・ファイル選択・アップロード・登録は自動実行しません。'},
+          {t:'作業工程を追う',b:'受付・検品・洗浄・仕上げ・受取待ちなどの工程と注意状態を作業ボードで確認します。',n:'ステータス変更、再洗い、完了操作は自動実行しません。'},
+          {t:'お客様側の仕上がりを確認',b:'LINE会員証側で受付番号、仕上がり予定、進捗、受取可能状態、履歴を確認します。',n:'会員デモtokenの初回受け渡しと画面自身のURL整理を妨げません。'},
+          {t:'受け渡し前に品物と支払いを照合',b:'注文・品物・支払い・お客様確認を照合し、誤渡しを防ぐ画面を確認します。',n:'支払い選択、確認チェック、受け渡し完了は自動実行しません。'},
+          {t:'未受取・長期保管を確認',b:'受取待ち、長期保管、未精算など、残っている案件をまとめて確認します。',n:'通知・更新・完了などの業務操作は自動実行しません。'}];
+          const root=document.getElementById('pages');
+          for(let p=0;p<5;p++){
+            const sec=document.createElement('section');sec.className='page';
+            const a=p*2,b=a+1;
+            sec.innerHTML=`<div class="pairhead"><h2>First10 STEP ${String(a+1).padStart(2,'0')} - ${String(b+1).padStart(2,'0')}</h2><span>STANDARD V1.1 / exactly 10</span></div>${[a,b].map(i=>`<article class="stepblock"><div class="copy"><div class="num">STEP ${String(i+1).padStart(2,'0')} / 10</div><h3>${steps[i].t}</h3><p>${steps[i].b}</p><div class="note"><b>安全ポイント</b><br>${steps[i].n}</div></div><div class="shot"><img src="../screens/step-${String(i+1).padStart(2,'0')}.png"><small>Current LIVE screenshot / R5 capture</small></div></article>`).join('')}<div class="foot">DPRO Tutorial CLEANING - Detailed Manual V1.0 / Page ${p+2} of 6</div>`;
+            root.appendChild(sec);
+          }
+          </script></body></html>
+          HTML
+          cat > /tmp/dpro-r5/print.mjs <<'NODE'
+          import { chromium } from 'playwright';
+          import path from 'path';
+          const browser=await chromium.launch({headless:true});
+          const page=await browser.newPage({viewport:{width:1240,height:1754}});
+          for(const [html,pdf] of [['quick.html',process.env.QUICK_PDF],['detail.html',process.env.DETAIL_PDF]]){
+            const url='file:///tmp/dpro-r5/manual/'+html;
+            await page.goto(url,{waitUntil:'load'});
+            await page.pdf({path:pdf,format:'A4',printBackground:true,margin:{top:'0mm',right:'0mm',bottom:'0mm',left:'0mm'},preferCSSPageSize:true});
+          }
+          await browser.close();
+          NODE
+          NODE_PATH=/tmp/dpro-r5/npm/node_modules node /tmp/dpro-r5/print.mjs
+          test -s "$QUICK_PDF"
+          test -s "$DETAIL_PDF"
+
+      - name: Render every PDF page and produce final PNGs
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/dpro-r5/render/quick /tmp/dpro-r5/render/detail
+          pdftoppm -png -r 170 "$QUICK_PDF" /tmp/dpro-r5/render/quick/page >/dev/null 2>&1
+          pdftoppm -png -r 170 "$DETAIL_PDF" /tmp/dpro-r5/render/detail/page >/dev/null 2>&1
+          test "$(find /tmp/dpro-r5/render/quick -name 'page-*.png' | wc -l)" -eq 1
+          test "$(find /tmp/dpro-r5/render/detail -name 'page-*.png' | wc -l)" -eq 6
+          cp /tmp/dpro-r5/render/quick/page-1.png "$QUICK_PNG"
+          cp /tmp/dpro-r5/render/detail/page-1.png "$DETAIL_PNG"
+          i=1
+          for f in /tmp/dpro-r5/render/detail/page-*.png; do
+            printf -v n '%02d' "$i"
+            cp "$f" "DPRO_TUTORIAL_CLEANING_DETAILED_MANUAL_V1.0_P${n}.png"
+            i=$((i+1))
+          done
+          python - <<'PY'
+          from PIL import Image, ImageStat
+          from pathlib import Path
+          import json
+          rows=[]
+          for p in sorted(Path('/tmp/dpro-r5/render').glob('*/*.png')):
+              im=Image.open(p).convert('RGB')
+              stat=ImageStat.Stat(im)
+              bbox=Image.eval(im,lambda x:255-x).getbbox()
+              if not bbox: raise SystemExit(f'blank page {p}')
+              rows.append({'file':str(p),'size':im.size,'mean':stat.mean,'bbox':bbox})
+          Path('/tmp/dpro-r5/render-evidence.json').write_text(json.dumps(rows,indent=2))
+          PY
+
+      - name: Decode every QR from final rendered PDFs
+        shell: bash
+        run: |
+          set -euo pipefail
+          FIRST10="$PUBLIC_BASE/demo-guide.html?v=cleaning-18&tutorial=start"
+          GUIDE="$PUBLIC_BASE/tutorial-guide.html?v=cleaning-tutorial-v1-1"
+          : > /tmp/dpro-r5/qr-decodes.txt
+          for f in /tmp/dpro-r5/render/quick/*.png /tmp/dpro-r5/render/detail/*.png; do
+            zbarimg --quiet --raw "$f" 2>/dev/null || true
+          done | sort -u > /tmp/dpro-r5/qr-decodes.txt
+          grep -Fx "$FIRST10" /tmp/dpro-r5/qr-decodes.txt
+          grep -Fx "$GUIDE" /tmp/dpro-r5/qr-decodes.txt
+          curl -fsSL --retry 5 --retry-delay 3 -o /dev/null "$FIRST10"
+          curl -fsSL --retry 5 --retry-delay 3 -o /dev/null "$GUIDE"
+
+      - name: R5 protected-boundary and deliverable gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(grep -o "id:[0-9]\+" tutorial-cleaning-data.js | wc -l)" -eq 10
+          for f in "$QUICK_PDF" "$QUICK_PNG" "$DETAIL_PDF" "$DETAIL_PNG"; do test -s "$f"; done
+          test "$(ls DPRO_TUTORIAL_CLEANING_DETAILED_MANUAL_V1.0_P*.png | wc -l)" -eq 6
+          git diff --exit-code -- tutorial-cleaning-data.js tutorial-cleaning.js tutorial-cleaning.css tutorial-guide.html demo-guide.html reception.html item-photo-ipad.html staff.html member.html owner-ipad.html owner-followup.html
+          git status --short
+          python - <<'PY'
+          import json, os, glob
+          q=json.load(open('/tmp/dpro-r5/live-screenshot-evidence.json'))
+          assert q['standard']=='V1.1' and q['exactly10']==10 and q['businessMutation']==0 and not q['errors']
+          result={
+            'r5':'PASS_CANDIDATE',
+            'standard':'V1.1','exactly10':10,'businessMutation':0,
+            'quickPdf':os.environ['QUICK_PDF'],'quickPng':os.environ['QUICK_PNG'],
+            'detailPdf':os.environ['DETAIL_PDF'],'detailPng':os.environ['DETAIL_PNG'],
+            'detailRenderedPages':len(glob.glob('/tmp/dpro-r5/render/detail/page-*.png')),
+            'quickRenderedPages':len(glob.glob('/tmp/dpro-r5/render/quick/page-*.png')),
+            'qrDecoded':open('/tmp/dpro-r5/qr-decodes.txt').read().splitlines()
+          }
+          open('/tmp/dpro-r5/r5-qa.json','w').write(json.dumps(result,ensure_ascii=False,indent=2))
+          PY
+
+      - name: Forward-only re-fetch immediately before R5 commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          test "$(git rev-parse origin/main)" = "$(git rev-parse HEAD)"
+
+      - name: Commit R5 manuals only after QA gate
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add "$QUICK_PDF" "$QUICK_PNG" "$DETAIL_PDF" "$DETAIL_PNG" DPRO_TUTORIAL_CLEANING_DETAILED_MANUAL_V1.0_P*.png
+          git commit -m 'DPRO TUTORIAL CLEANING R5 Print Manuals'
+          git push origin HEAD:main
+          git rev-parse HEAD > /tmp/dpro-r5/r5-final-sha.txt
+          git rev-parse HEAD^{tree} > /tmp/dpro-r5/r5-final-tree.txt
+
+      - name: Wait for exact LIVE manual publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in "$QUICK_PDF" "$QUICK_PNG" "$DETAIL_PDF" "$DETAIL_PNG"; do
+            url="$PUBLIC_BASE/$f"
+            ok=0
+            for i in $(seq 1 36); do
+              if curl -fsSL --retry 2 --retry-delay 2 -o /tmp/live-check "$url"; then
+                ok=1; break
+              fi
+              sleep 5
+            done
+            test "$ok" -eq 1
+            test -s /tmp/live-check
+          done
+
+      - name: Upload R5 manual QA evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dpro-tutorial-cleaning-r5-manual-qa
+          path: |
+            /tmp/dpro-r5/screens/*.png
+            /tmp/dpro-r5/render/quick/*.png
+            /tmp/dpro-r5/render/detail/*.png
+            /tmp/dpro-r5/live-screenshot-evidence.json
+            /tmp/dpro-r5/render-evidence.json
+            /tmp/dpro-r5/qr-decodes.txt
+            /tmp/dpro-r5/r5-qa.json
+            /tmp/dpro-r5/r5-final-sha.txt
+            /tmp/dpro-r5/r5-final-tree.txt
+          if-no-files-found: error
