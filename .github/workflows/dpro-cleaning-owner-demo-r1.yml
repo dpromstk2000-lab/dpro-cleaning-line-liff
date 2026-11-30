@@ -1,4 +1,4 @@
-name: DPRO CLEANING independent owner DEMO R1
+name: DPRO CLEANING independent owner DEMO R1 QA fix
 on:
   push:
     branches: [main]
@@ -123,7 +123,7 @@ jobs:
               }
               function showView(view,filter='all'){
                 if(!demoUnlocked||!Object.hasOwn(demoLabels,view))return;
-                activeView=view;currentFilter=filter;$('cleanTitle').textContent=demoLabels[view];$('cleanDashboard').hidden=view!=='dashboard';document.querySelectorAll('.clean-view').forEach(el=>el.hidden=el.id!=='clean-'+view);
+                activeView=view;currentFilter=filter;$('cleanTitle').textContent=demoLabels[view];$('cleanDashboard').hidden=view!=='dashboard';document.querySelectorAll('.clean-view').forEach(el=>{el.hidden=el.id!=='clean-'+view;if(el.hidden)el.querySelector('[id^="clean-body-"]').replaceChildren()});
                 document.querySelectorAll('.clean-nav [data-clean-view]').forEach(el=>{if(el.dataset.cleanView===view)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});
                 if(view==='dashboard')loadDashboard();else renderView();window.scrollTo(0,0);
               }
@@ -151,7 +151,7 @@ jobs:
               [['periodSales','reception','period_delivered'],['todaySales','reception','today_delivered'],['receivedAmount','reception','period_received'],['averageTicket','reception','period_delivered'],['newCustomers','customers','period_received'],['taskDueToday','staff','due_today'],['taskOverdue','staff','overdue'],['taskNotNotified','followup','ready_not_notified'],['taskUncollected','handover','uncollected'],['taskLongStorage','followup','long_storage'],['taskExceptions','followup','exception']].forEach(x=>cardAction(...x));
               function resetDemo(){seedDemo();setPreset('month');showView('dashboard');showToast('架空データを初期化しました。')}
               $('cleanForm').addEventListener('submit',e=>{e.preventDefault();if($('demoPin').value.trim()!=='1234'){$('cleanError').textContent='DEMOコードは1234です。';return}demoUnlocked=true;elements.adminKey.value='1234';$('demoPin').value='';$('cleanError').textContent='';seedDemo();setPreset('month');$('cleanGate').hidden=true;$('cleanApp').hidden=false;const view=new URLSearchParams(location.search).get('view');showView(Object.hasOwn(demoLabels,view)?view:'dashboard')});
-              $('cleanReset').onclick=()=>{if(demoUnlocked)resetDemo()};$('cleanLogout').onclick=()=>{demoUnlocked=false;orders=[];settings={};state.dashboard=null;elements.adminKey.value='';window.clearInterval(state.autoRefreshTimer);$('cleanApp').hidden=true;$('cleanGate').hidden=false;$('demoPin').focus()};
+              $('cleanReset').onclick=()=>{if(demoUnlocked)resetDemo()};$('cleanLogout').onclick=()=>{demoUnlocked=false;orders=[];settings={};state.dashboard=null;document.querySelectorAll('[id^="clean-body-"]').forEach(el=>el.replaceChildren());elements.adminKey.value='';window.clearInterval(state.autoRefreshTimer);$('cleanApp').hidden=true;$('cleanGate').hidden=false;$('demoPin').focus()};
           DEMO_JS
           cat > "$RUNNER_TEMP/cleaning-demo/fixture-test.cjs" <<'FIXTURE_JS'
           const assert=require('node:assert/strict'); const STATUS_LABELS={accepted:'受付済み',inspecting:'検品中',cleaning:'洗浄中',finishing:'仕上げ中',ready:'仕上がり済み',stored:'保管中',delivered:'受け渡し済み',rewash:'再洗い',cancelled:'取消'};const elements={fromDate:{value:''},toDate:{value:''}};const formatDateInput=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');const escapeHtml=x=>String(x);
@@ -185,7 +185,7 @@ jobs:
               }
               function showView(view,filter='all'){
                 if(!demoUnlocked||!Object.hasOwn(demoLabels,view))return;
-                activeView=view;currentFilter=filter;$('cleanTitle').textContent=demoLabels[view];$('cleanDashboard').hidden=view!=='dashboard';document.querySelectorAll('.clean-view').forEach(el=>el.hidden=el.id!=='clean-'+view);
+                activeView=view;currentFilter=filter;$('cleanTitle').textContent=demoLabels[view];$('cleanDashboard').hidden=view!=='dashboard';document.querySelectorAll('.clean-view').forEach(el=>{el.hidden=el.id!=='clean-'+view;if(el.hidden)el.querySelector('[id^="clean-body-"]').replaceChildren()});
                 document.querySelectorAll('.clean-nav [data-clean-view]').forEach(el=>{if(el.dataset.cleanView===view)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});
                 if(view==='dashboard')loadDashboard();else renderView();window.scrollTo(0,0);
               }
@@ -232,6 +232,8 @@ jobs:
                       page.locator(f'.clean-nav [data-clean-view="{view}"]').click()
                       expect(page.locator('.clean-nav [aria-current=page]')).to_have_attribute('data-clean-view',view)
                       expect(page.locator('#cleanDashboard' if view=='dashboard' else '#clean-'+view)).to_be_visible()
+                      assert page.evaluate("() => {const ids=[...document.querySelectorAll('[id]')].map(e=>e.id);return ids.length===new Set(ids).size}"),f'duplicate DOM IDs after {view}'
+                      assert page.evaluate("() => [...document.querySelectorAll('.clean-view[hidden] [id^=clean-body-]')].every(e=>e.childElementCount===0)"),f'inactive view not cleared: {view}'
                   # Every menu can be reached, including those below the viewport.
                   for view in ['reception','staff','handover','followup','customers','settings','photo','print','guide','dashboard']: nav(view)
                   page.locator('#taskUncollected').click();expect(page.locator('#clean-handover')).to_be_visible();expect(page.locator('#cleanListCount')).to_have_text('2件')
