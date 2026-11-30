@@ -1,0 +1,279 @@
+name: DPRO CLEANING independent owner DEMO R1
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/dpro-cleaning-owner-demo-r1.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: dpro-cleaning-owner-demo-r1
+  cancel-in-progress: false
+jobs:
+  demo:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install browser QA
+        run: |
+          pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Generate independent demo and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object owner.html)" = '05ba1caaeeb05d70f2398b073c8345fc3e8bd72d'
+          test ! -e owner-demo.html || { echo 'BLOCKER: owner-demo.html already exists; review before overwrite'; exit 1; }
+          mkdir -p "$RUNNER_TEMP/cleaning-demo"
+          cat > "$RUNNER_TEMP/cleaning-demo/patch.py" <<'PATCH_PY'
+          from pathlib import Path
+          import re, subprocess, hashlib
+          p=Path('owner.html')
+          raw=p.read_bytes()
+          sha=hashlib.sha1(b'blob '+str(len(raw)).encode()+b'\0'+raw).hexdigest()
+          assert sha=='05ba1caaeeb05d70f2398b073c8345fc3e8bd72d',f'Unexpected owner source: {sha}'
+          s=raw.decode('utf-8')
+          def one(old,new):
+           global s
+           assert s.count(old)==1, ('anchor',old[:120],s.count(old))
+           s=s.replace(old,new,1)
+          def sub(pattern,new):
+           global s
+           s,n=re.subn(pattern,lambda m:new,s,flags=re.S)
+           assert n==1,(pattern,n)
+          one('<meta name="color-scheme" content="light">','''<meta name="color-scheme" content="light">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'; object-src 'none'">''')
+          one('<title>DPRO クリーニング LINE｜オーナー管理｜公開操作デモ</title>','<title>DPRO CLEANING｜店舗管理・架空データDEMO</title>')
+          css='''
+          [hidden]{display:none!important}body{background:#eef5f4}.clean-gate{max-width:480px;margin:8vh auto;padding:24px}.clean-gate form{display:grid;gap:12px}.clean-shell{display:grid;grid-template-columns:225px minmax(0,1fr);align-items:start;gap:16px;width:min(1500px,calc(100% - 24px));margin:14px auto 40px}.clean-nav{position:sticky;top:14px;background:#07545b;color:#fff;padding:16px 10px;border-radius:15px;display:flex;flex-direction:column;min-height:calc(100dvh - 28px);max-height:calc(100dvh - 28px);overflow-y:auto;box-sizing:border-box}.clean-nav strong{font-size:18px;padding:7px 10px}.clean-nav small{padding:0 10px 14px;color:#d7eded}.clean-nav nav,.clean-nav-bottom{display:grid;gap:4px}.clean-nav button,.clean-nav a{display:block;width:100%;text-align:left;min-height:42px;border:0;border-radius:8px;padding:10px;font:inherit;font-weight:700;color:white;background:transparent;white-space:normal;overflow-wrap:anywhere}.clean-nav button[aria-current=page],.clean-nav button:hover,.clean-nav a:hover{background:#ffffff22}.clean-nav-bottom{margin-top:auto;border-top:1px solid #ffffff40;padding-top:8px}.clean-content{min-width:0}.clean-content .container{width:100%;margin:0}.clean-head{margin:5px 0 14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.clean-head h1{font-size:26px}.clean-head small{color:var(--muted)}.clean-content .metric-grid,.clean-content .task-grid{grid-template-columns:repeat(3,minmax(0,1fr))}.clean-content .metric-card,.clean-content .task-card{min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;justify-content:flex-start;gap:4px}.clean-content .metric-value,.clean-content .task-value{font-size:clamp(22px,2.5vw,32px);line-height:1.25;margin:0}.clean-content .metric-label,.clean-content .task-label{font-size:14px;line-height:1.4}.clean-content .metric-sub,.clean-hint{font-size:12px;line-height:1.5}.clean-content [role=button]{cursor:pointer}.clean-content [role=button]:focus-visible,.clean-nav button:focus-visible{outline:3px solid #c89429;outline-offset:2px}.clean-content .date-toolbar{grid-template-columns:repeat(2,minmax(0,1fr))}.clean-content .date-toolbar .preset-buttons{grid-column:1/-1}.clean-content .two-column{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.clean-actions{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}.clean-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}.clean-form input,.clean-form select{width:100%;min-width:0;min-height:44px;padding:8px;border:1px solid var(--line);border-radius:10px;background:#fff;font:inherit}.clean-order{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:13px 0;border-bottom:1px solid var(--line)}.clean-order:last-child{border-bottom:0}.clean-order p{margin:4px 0;color:var(--muted)}.clean-order button{min-height:40px}.clean-menu-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.clean-menu-grid button{padding:16px;text-align:left;border:1px solid var(--line);border-radius:12px;background:#f4faf9;color:var(--ink);font:inherit;font-weight:800}.clean-menu-grid small{display:block;color:var(--muted);font-weight:400;margin-top:4px}.clean-note{font-size:13px;line-height:1.7;color:var(--muted)}.clean-content .alert-row{overflow-wrap:anywhere}.clean-content .table-scroll{max-width:100%;overflow:auto}.clean-content .chart-scroll{max-width:100%;overflow:auto}.clean-content .section-title{flex-wrap:wrap}.clean-view h2{margin-top:0}.clean-content .panel{min-width:0}.clean-content .toast{max-width:90vw}.clean-back{margin-bottom:10px}.clean-pill{display:inline-block;padding:4px 8px;border-radius:8px;background:#e4f3ee;color:#176b50;font-size:12px;font-weight:700}
+          @media(max-width:1000px){.clean-shell{grid-template-columns:185px minmax(0,1fr)}.clean-content .metric-grid,.clean-content .task-grid,.clean-menu-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.clean-content .two-column{grid-template-columns:1fr}}
+          @media(max-width:700px){.clean-shell{display:block;width:calc(100% - 16px);margin:8px auto}.clean-nav{position:static;min-height:0;max-height:none;margin-bottom:12px}.clean-nav nav,.clean-nav-bottom{grid-template-columns:repeat(2,minmax(0,1fr))}.clean-nav-bottom{margin-top:8px}.clean-content .metric-grid,.clean-content .task-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.clean-form,.clean-content .date-toolbar,.clean-menu-grid{grid-template-columns:1fr}.clean-order{grid-template-columns:1fr}.clean-head h1{font-size:22px}.clean-content .panel{padding:12px}.clean-content .metric-card,.clean-content .task-card{padding:10px}}
+          '''
+          one('</style>',css+'</style>')
+          nav=[('dashboard','ダッシュボード'),('reception','店頭受付・注文管理'),('staff','作業工程'),('handover','受け渡し'),('followup','未受取・長期保管'),('customers','顧客・会員証'),('settings','店舗設定'),('photo','品物写真・状態記録'),('print','受付票・タグ'),('guide','操作ガイド')]
+          buttons=''.join(f'<button type="button" data-clean-view="{key}">{label}</button>' for key,label in nav[:-1])
+          head='''<body class="operation-demo-page">
+          <section id="cleanGate" class="panel clean-gate"><h1>店舗・オーナー管理DEMO</h1><p>架空データ専用。メール登録不要・DEMOコード1234。実際の注文・LINE・決済には接続しません。</p><form id="cleanForm"><label for="demoPin">DEMOコード（1234）</label><input id="demoPin" type="password" inputmode="numeric" autocomplete="off" required><button class="button button-primary" type="submit">DEMOを開く</button></form><p id="cleanError" role="status" aria-live="polite"></p></section>
+          <div id="cleanApp" class="clean-shell" hidden><aside class="clean-nav"><strong>DPRO CLEANING</strong><small>店舗管理 / 架空データDEMO</small><nav aria-label="管理メニュー">'''+buttons+'''</nav><div class="clean-nav-bottom"><button type="button" data-clean-view="guide">操作ガイド</button><button type="button" id="cleanReset">架空データを初期化</button><button type="button" id="cleanLogout">DEMO終了</button><a href="https://dpromstk2000-lab.github.io/dpro-line-systems-site/systems/cleaning.html">製品ページへ戻る</a></div></aside><div class="clean-content"><header class="clean-head"><div><small>架空データ専用 / 本番・LINE接続なし</small><h1 id="cleanTitle">ダッシュボード</h1></div><span class="clean-pill">PUBLIC DEMO</span></header><div id="cleanDashboard"><main class="container">'''
+          sub(r'<body class="operation-demo-page">.*?<main class="container">',head)
+          # Retain original elements expected by the dashboard JS, but never expose its real credential / shop inputs.
+          sub(r'<section class="panel">\s*<div class="connection-grid">.*?</section>','''<section class="panel"><div hidden><input id="adminKey" value=""><input id="shopCode" value="cleaning_demo" readonly><button id="clearAdminKeyButton" type="button">消去</button><button id="connectButton" type="button">更新</button></div><div id="connectionStatus" class="status-line" role="status">架空データのみで集計します。</div><div class="clean-menu-grid"><button type="button" data-clean-view="reception">店頭受付・注文管理<small>受付番号・顧客名で検索</small></button><button type="button" data-clean-view="staff">作業工程<small>受付から仕上がりまで</small></button><button type="button" data-clean-view="handover">受け渡し<small>仕上がり・保管中の品物</small></button><button type="button" data-clean-view="followup">未受取・長期保管<small>対応漏れを確認</small></button><button type="button" data-clean-view="customers">顧客・会員証<small>登録情報・会員証表示例</small></button><button type="button" data-clean-view="settings">店舗設定<small>模擬設定</small></button></div></section>''')
+          one('受付番号をコピーして受付画面で検索できます','受付番号をコピーし、左の店頭受付・注文管理で検索できます（模擬操作）')
+          labels=dict(nav)
+          sections=''.join(f'<section id="clean-{key}" class="panel clean-view" hidden><button class="button button-secondary clean-back" type="button" data-clean-view="dashboard">← ダッシュボードへ戻る</button><h2>{label}</h2><div id="clean-body-{key}"></div></section>' for key,label in nav if key!='dashboard')
+          one('</main>\n\n  <div id="toast"','</main></div>'+sections+'</div></div>\n\n  <div id="toast"')
+          # Remove original API URL, key transport and fetch implementation, preserve dashboard render functions.
+          sub(r'const API_BASE\s*=\s*"https://dpro-cleaning-line-api\.dpromstk2000\.workers\.dev";','const API_BASE = null;')
+          sub(r'    function buildAdminUrl\(path\) \{.*?\n    async function loadDashboard\(\) \{','''    function buildAdminUrl(path) { return path; }
+              async function apiFetch(path) {
+                if (!demoUnlocked || path !== '/api/admin/owner-dashboard') throw new Error('架空データ専用です。');
+                return {ok:true,dashboard:mockDashboard()};
+              }
+              async function loadDashboard() {''')
+          one('setConnectionStatus(\n          `${data.dashboard.shop?.shop_name || "店舗"}の管理情報を更新しました。最終更新 ${formatDateTimeJa(data.dashboard.generated_at)}`,','setConnectionStatus(\n          `架空データ専用｜${data.dashboard.shop?.shop_name || "店舗"}の集計を更新しました。本番には反映されません。`,')
+          one('    setPreset("month");\n    loadDashboard();',Path(__file__).with_name('cleaning-demo.js').read_text()+'\n    setPreset("month");\n    elements.autoRefreshToggle.checked=false;')
+          assert 'fetch(' not in s and 'workers.dev' not in s and 'supabase' not in s.lower()
+          assert 'connect-src \'none\'' in s and 'form-action \'none\'' in s
+          assert 'localStorage' not in s and 'sessionStorage' not in s
+          assert len(re.findall(r'<script>',s))==1
+          assert not re.search(r'<(?:script|iframe|img)[^>]+\bsrc=',s,re.I)
+          assert not re.search(r'\bhref="(?!https://dpromstk2000-lab\.github\.io/dpro-line-systems-site/systems/cleaning\.html")',s)
+          Path('owner-demo.html').write_text(s,encoding='utf-8')
+          Path('/tmp/cleaning-demo-check.js').write_text(s.split('<script>')[1].split('</script>')[0],encoding='utf-8')
+          subprocess.run(['node','--check','/tmp/cleaning-demo-check.js'],check=True)
+          assert p.read_bytes()==raw
+          print('PASS: original owner dashboard renderer reused; independent demo; no API or storage; CSP and JS syntax')
+          PATCH_PY
+          cat > "$RUNNER_TEMP/cleaning-demo/cleaning-demo.js" <<'DEMO_JS'
+              // Independent mock dataset: no production endpoints, credentials or persistent storage.
+              const $ = id => document.getElementById(id);
+              let demoUnlocked=false, orders=[], activeView='dashboard', settings={}, currentFilter='all';
+              const demoLabels={dashboard:'ダッシュボード',reception:'店頭受付・注文管理',staff:'作業工程',handover:'受け渡し',followup:'未受取・長期保管',customers:'顧客・会員証',settings:'店舗設定',photo:'品物写真・状態記録',print:'受付票・タグ',guide:'操作ガイド'};
+              const nextStatus={accepted:'inspecting',inspecting:'cleaning',cleaning:'finishing',finishing:'ready',rewash:'cleaning',ready:'delivered',stored:'delivered'};
+              function day(offset=0){const d=new Date();d.setDate(d.getDate()+offset);return formatDateInput(d)}
+              function seedDemo(){
+                const specs=[['01','サンプルA','ワイシャツ','accepted',2,880,0,0,'paid'],['02','サンプルB','スーツ','inspecting',1,1800,-3,-1,'pay_on_pickup'],['03','サンプルC','コート','cleaning',1,2200,-2,0,'paid'],['04','サンプルD','ワンピース','finishing',1,1600,-2,1,'paid'],['05','サンプルE','セーター','ready',2,2000,-4,-1,'pay_on_pickup'],['06','サンプルF','ジャケット','stored',1,1500,-40,-35,'pay_on_pickup'],['07','サンプルG','ワイシャツ','rewash',1,440,-2,0,'paid'],['08','サンプルH','スーツ','delivered',1,1800,-2,-1,'paid'],['09','サンプルI','コート','delivered',1,2200,-5,-3,'unpaid']];
+                orders=specs.map(([id,name,item,status,count,amount,received,due,payment],i)=>({id,order_number:'DEMO-'+id,customer_number:'C-DEMO-'+id,full_name:name,item_name:item,status,item_count:count,total_amount:amount,received_date:day(received),promised_date:day(due),delivered_date:status==='delivered'?day(i===7?0:-2):null,payment,notified:status==='stored',updated_at:new Date().toISOString()}));
+                settings={name:'サンプルクリーニング店',open:'09:00',close:'19:00',holiday:'水曜日',price:440,line:true};currentFilter='all';
+              }
+              function flags(o){const open=!['delivered','cancelled'].includes(o.status), working=open&&!['ready','stored'].includes(o.status);return [...(working&&o.promised_date===day()?['due_today']:[]),...(working&&o.promised_date<day()?['overdue']:[]),...(['ready','stored'].includes(o.status)&&!o.notified?['ready_not_notified']:[]),...(['ready','stored'].includes(o.status)&&o.promised_date<=day(-30)?['long_storage']:[]),...(o.status==='rewash'?['rewash']:[]),...(o.status==='delivered'&&o.payment==='unpaid'?['delivered_unpaid']:[])];}
+              function mockDashboard(){
+                const from=elements.fromDate.value,to=elements.toDate.value; if(from>to)throw new Error('開始日は終了日以前にしてください。');
+                const between=d=>!!d&&from<=d&&d<=to;
+                const sum=(xs,k)=>xs.reduce((a,o)=>a+Number(o[k]||0),0);
+                const summary=xs=>({delivered_sales:sum(xs,'total_amount'),delivered_order_count:xs.length,delivered_item_count:sum(xs,'item_count'),delivered_customer_count:new Set(xs.map(o=>o.customer_number)).size});
+                const delivered=orders.filter(o=>o.status==='delivered'&&between(o.delivered_date)),received=orders.filter(o=>between(o.received_date));
+                const today=summary(orders.filter(o=>o.status==='delivered'&&o.delivered_date===day()));
+                const period={...summary(delivered),received_amount:sum(received,'total_amount'),received_order_count:received.length,received_item_count:sum(received,'item_count'),new_customer_count:received.length,repeat_customer_count:0,active_customer_count:orders.length};period.average_ticket=period.delivered_customer_count?Math.round(period.delivered_sales/period.delivered_customer_count):0;
+                const countFlag=key=>orders.filter(o=>flags(o).includes(key)).length;
+                const tasks={due_today_count:countFlag('due_today'),overdue_work_count:countFlag('overdue'),ready_not_notified_count:countFlag('ready_not_notified'),uncollected_count:orders.filter(o=>['ready','stored'].includes(o.status)).length,long_storage_count:countFlag('long_storage'),rewash_count:countFlag('rewash'),delivered_unpaid_count:countFlag('delivered_unpaid')};
+                const status_counts={};Object.keys(STATUS_LABELS).forEach(k=>status_counts[k]=orders.filter(o=>o.status===k).length);status_counts.open_total=orders.filter(o=>!['delivered','cancelled'].includes(o.status)).length;
+                const payment_summary={};['paid','pay_on_pickup','unpaid','refunded'].forEach(k=>{const rows=delivered.filter(o=>o.payment===k);payment_summary[k+'_count']=rows.length;payment_summary[k+'_amount']=sum(rows,'total_amount')});
+                const dates=[...new Set(delivered.map(o=>o.delivered_date))].sort();const daily_sales=dates.map(date=>({date,sales:sum(delivered.filter(o=>o.delivered_date===date),'total_amount')}));
+                const top_items=[...new Set(delivered.map(o=>o.item_name))].map(item_name=>{const rows=delivered.filter(o=>o.item_name===item_name);return {item_name,category:'衣類',quantity:sum(rows,'item_count'),sales:sum(rows,'total_amount')}}).sort((a,b)=>b.sales-a.sales);
+                return {shop:{shop_name:settings.name},generated_at:new Date().toISOString(),range:{from_date:from,to_date:to},today_summary:today,period_summary:period,tasks,status_counts,alert_orders:orders.map(o=>({...o,alert_codes:flags(o)})).filter(o=>o.alert_codes.length),daily_sales,top_items,top_options:[],payment_summary,recent_orders:[...orders].sort((a,b)=>b.updated_at.localeCompare(a.updated_at))};
+              }
+              function showView(view,filter='all'){
+                if(!demoUnlocked||!Object.hasOwn(demoLabels,view))return;
+                activeView=view;currentFilter=filter;$('cleanTitle').textContent=demoLabels[view];$('cleanDashboard').hidden=view!=='dashboard';document.querySelectorAll('.clean-view').forEach(el=>el.hidden=el.id!=='clean-'+view);
+                document.querySelectorAll('.clean-nav [data-clean-view]').forEach(el=>{if(el.dataset.cleanView===view)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});
+                if(view==='dashboard')loadDashboard();else renderView();window.scrollTo(0,0);
+              }
+              const demoText=s=>escapeHtml(s);
+              function orderRows(rows,mode){return rows.length?rows.map(o=>`<article class="clean-order"><div><strong>${demoText(o.order_number)}　${demoText(o.full_name)}</strong><p>${demoText(o.item_name)} ${o.item_count}点・${formatYen(o.total_amount)}｜仕上がり予定 ${demoText(o.promised_date)}</p><span class="status-badge status-${demoText(o.status)}">${demoText(STATUS_LABELS[o.status])}</span></div><div>${mode==='staff'&&nextStatus[o.status]&&!['ready','stored'].includes(o.status)?`<button type="button" class="button button-secondary" data-advance="${o.id}">${demoText(STATUS_LABELS[nextStatus[o.status]])}へ</button>`:mode==='handover'&&['ready','stored'].includes(o.status)?`<button type="button" class="button button-primary" data-deliver="${o.id}">受け渡し完了（模擬）</button>`:''}</div></article>`).join(''):'<p class="empty">該当する架空注文はありません。</p>'}
+              function listRows(){let rows=orders;if(activeView==='staff')rows=rows.filter(o=>!['delivered','cancelled','ready','stored'].includes(o.status));if(activeView==='handover')rows=rows.filter(o=>['ready','stored'].includes(o.status));if(activeView==='followup')rows=rows.filter(o=>['ready','stored'].includes(o.status)||flags(o).length);if(currentFilter==='uncollected')rows=rows.filter(o=>['ready','stored'].includes(o.status));else if(currentFilter==='exception')rows=rows.filter(o=>flags(o).some(x=>['rewash','delivered_unpaid'].includes(x)));else if(currentFilter==='period_delivered')rows=rows.filter(o=>o.status==='delivered'&&o.delivered_date>=elements.fromDate.value&&o.delivered_date<=elements.toDate.value);else if(currentFilter==='today_delivered')rows=rows.filter(o=>o.status==='delivered'&&o.delivered_date===day());else if(currentFilter==='period_received')rows=rows.filter(o=>o.received_date>=elements.fromDate.value&&o.received_date<=elements.toDate.value);else if(currentFilter!=='all')rows=rows.filter(o=>flags(o).includes(currentFilter));return rows;}
+              function renderView(){
+                const root=$('clean-body-'+activeView);if(!root)return;
+                if(['reception','staff','handover','followup'].includes(activeView)){
+                  root.innerHTML=`<p class="clean-note">架空注文だけを表示します。実際の登録・通知・決済は行いません。</p>${activeView==='reception'?'<label for="cleanSearch">受付番号・顧客名・品物を検索</label><input id="cleanSearch" placeholder="DEMO-01 / サンプルA / ワイシャツ">':''}<div class="clean-actions"><button type="button" class="button button-secondary" id="cleanAll">絞り込み解除</button><span class="clean-pill" id="cleanListCount"></span></div><div id="cleanOrderList"></div>`;
+                  const update=()=>{let rows=listRows();const q=($('cleanSearch')?.value||'').trim().toLowerCase();if(q)rows=rows.filter(o=>[o.order_number,o.full_name,o.item_name].some(x=>x.toLowerCase().includes(q)));$('cleanListCount').textContent=rows.length+'件';$('cleanOrderList').innerHTML=orderRows(rows,activeView)};
+                  $('cleanAll').onclick=()=>{currentFilter='all';if($('cleanSearch'))$('cleanSearch').value='';update()};if($('cleanSearch'))$('cleanSearch').oninput=update;update();
+                }else if(activeView==='customers'){
+                  root.innerHTML='<p class="clean-note">架空会員を検索できます。実際の会員証発行やLINE登録は行いません。</p><label for="cleanCustomerSearch">顧客名・会員番号</label><input id="cleanCustomerSearch" placeholder="サンプルA"><div id="cleanCustomerList"></div>';
+                  const update=()=>{const q=$('cleanCustomerSearch').value.trim().toLowerCase();const rows=orders.filter(o=>(currentFilter!=='period_received'||(o.received_date>=elements.fromDate.value&&o.received_date<=elements.toDate.value))&&[o.full_name,o.customer_number].some(x=>x.toLowerCase().includes(q)));$('cleanCustomerList').innerHTML=rows.map(o=>`<article class="clean-order"><div><strong>${demoText(o.full_name)}　${demoText(o.customer_number)}</strong><p>品物：${demoText(o.item_name)}｜${demoText(STATUS_LABELS[o.status])}</p></div><button type="button" class="button button-secondary" data-member="${o.id}">会員証表示例</button></article>`).join('')||'<p>該当なし</p>'};$('cleanCustomerSearch').oninput=update;update();
+                }else if(activeView==='settings'){
+                  root.innerHTML=`<p class="clean-note">店舗設定の模擬入力・保存です。実店舗の営業情報やLINEには反映しません。</p><div class="clean-form"><label>店舗名<input id="cleanShopName" value="${demoText(settings.name)}" maxlength="60"></label><label>定休日<input id="cleanHoliday" value="${demoText(settings.holiday)}" maxlength="30"></label><label>開店<input id="cleanOpen" type="time" value="${settings.open}"></label><label>閉店<input id="cleanClose" type="time" value="${settings.close}"></label><label>ワイシャツ料金（税込・円）<input id="cleanPrice" type="number" min="0" max="99999" value="${settings.price}"></label><label>LINE案内<select id="cleanLine"><option value="on" ${settings.line?'selected':''}>ON（表示例）</option><option value="off" ${!settings.line?'selected':''}>OFF</option></select></label></div><button type="button" class="button button-primary" id="cleanSaveSettings">模擬保存</button><p id="cleanSaveMessage" role="status"></p>`;
+                  $('cleanSaveSettings').onclick=()=>{const name=$('cleanShopName').value.trim(),open=$('cleanOpen').value,close=$('cleanClose').value,price=Number($('cleanPrice').value);if(!name||!open||!close||open>=close||!$('cleanPrice').value||!Number.isFinite(price)||price<0||price>99999){$('cleanSaveMessage').textContent='入力内容を確認してください。';return}settings={name,open,close,holiday:$('cleanHoliday').value.trim(),price,line:$('cleanLine').value==='on'};$('cleanSaveMessage').textContent='模擬保存しました。本番には反映されません。';};
+                }else if(activeView==='photo')root.innerHTML='<p>受付品の写真・状態を記録する既存機能です。</p><p class="clean-note">この安全な公開DEMOでは写真撮影・アップロードを行いません。実店舗導入時に既存のPC写真管理・タブレット撮影を利用します。</p>';
+                else if(activeView==='print')root.innerHTML='<p>受付票・品物タグの既存印刷機能です。</p><p class="clean-note">この公開DEMOでは実際のタグ発行・QR生成を行いません。</p><article class="clean-order"><div><strong>受付票サンプル｜DEMO-01</strong><p>ワイシャツ 2点 / 880円 / 架空データ</p></div></article>';
+                else if(activeView==='guide')root.innerHTML='<p>① 左メニューまたは集計カードから画面を選択。② 作業工程・受け渡しでは架空注文の状態を更新。③ 戻るボタンでダッシュボードへ。④ 店舗設定で模擬保存。⑤ DEMO終了・初期化で架空データをリセット。</p><p class="clean-note">このページは既存オーナー画面の集計UIを再利用した独立デモです。写真・印刷・実LINE連携・実決済・実店舗設定・予約／注文新規登録は対象外です。再読み込みで初期状態に戻ります。</p>';
+              }
+              document.addEventListener('click',e=>{if(!demoUnlocked)return;const nav=e.target.closest('[data-clean-view]');if(nav){showView(nav.dataset.cleanView);return}const action=e.target.closest('[data-advance],[data-deliver],[data-member]');if(!action)return;const o=orders.find(x=>x.id===(action.dataset.advance||action.dataset.deliver||action.dataset.member));if(!o)return;if(action.dataset.member){showToast('架空会員証：'+o.customer_number+' / '+o.full_name);return}if(action.dataset.advance&&!['ready','stored','delivered','cancelled'].includes(o.status)&&nextStatus[o.status])o.status=nextStatus[o.status];else if(action.dataset.deliver&&['ready','stored'].includes(o.status)){o.status='delivered';o.delivered_date=day()}else return;o.updated_at=new Date().toISOString();renderView();showToast('模擬操作を反映しました。本番への送信はありません。')});
+              function cardAction(id,view,filter){const el=$(id)?.closest('.metric-card,.task-card');if(!el)return;el.setAttribute('role','button');el.tabIndex=0;const h=document.createElement('span');h.className='clean-hint';h.textContent='詳細を確認 →';el.append(h);el.onclick=()=>showView(view,filter);el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();showView(view,filter)}}}
+              [['periodSales','reception','period_delivered'],['todaySales','reception','today_delivered'],['receivedAmount','reception','period_received'],['averageTicket','reception','period_delivered'],['newCustomers','customers','period_received'],['taskDueToday','staff','due_today'],['taskOverdue','staff','overdue'],['taskNotNotified','followup','ready_not_notified'],['taskUncollected','handover','uncollected'],['taskLongStorage','followup','long_storage'],['taskExceptions','followup','exception']].forEach(x=>cardAction(...x));
+              function resetDemo(){seedDemo();setPreset('month');showView('dashboard');showToast('架空データを初期化しました。')}
+              $('cleanForm').addEventListener('submit',e=>{e.preventDefault();if($('demoPin').value.trim()!=='1234'){$('cleanError').textContent='DEMOコードは1234です。';return}demoUnlocked=true;elements.adminKey.value='1234';$('demoPin').value='';$('cleanError').textContent='';seedDemo();setPreset('month');$('cleanGate').hidden=true;$('cleanApp').hidden=false;const view=new URLSearchParams(location.search).get('view');showView(Object.hasOwn(demoLabels,view)?view:'dashboard')});
+              $('cleanReset').onclick=()=>{if(demoUnlocked)resetDemo()};$('cleanLogout').onclick=()=>{demoUnlocked=false;orders=[];settings={};state.dashboard=null;elements.adminKey.value='';window.clearInterval(state.autoRefreshTimer);$('cleanApp').hidden=true;$('cleanGate').hidden=false;$('demoPin').focus()};
+          DEMO_JS
+          cat > "$RUNNER_TEMP/cleaning-demo/fixture-test.cjs" <<'FIXTURE_JS'
+          const assert=require('node:assert/strict'); const STATUS_LABELS={accepted:'受付済み',inspecting:'検品中',cleaning:'洗浄中',finishing:'仕上げ中',ready:'仕上がり済み',stored:'保管中',delivered:'受け渡し済み',rewash:'再洗い',cancelled:'取消'};const elements={fromDate:{value:''},toDate:{value:''}};const formatDateInput=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');const escapeHtml=x=>String(x);
+              // Independent mock dataset: no production endpoints, credentials or persistent storage.
+              const $ = id => document.getElementById(id);
+              let demoUnlocked=false, orders=[], activeView='dashboard', settings={}, currentFilter='all';
+              const demoLabels={dashboard:'ダッシュボード',reception:'店頭受付・注文管理',staff:'作業工程',handover:'受け渡し',followup:'未受取・長期保管',customers:'顧客・会員証',settings:'店舗設定',photo:'品物写真・状態記録',print:'受付票・タグ',guide:'操作ガイド'};
+              const nextStatus={accepted:'inspecting',inspecting:'cleaning',cleaning:'finishing',finishing:'ready',rewash:'cleaning',ready:'delivered',stored:'delivered'};
+              function day(offset=0){const d=new Date();d.setDate(d.getDate()+offset);return formatDateInput(d)}
+              function seedDemo(){
+                const specs=[['01','サンプルA','ワイシャツ','accepted',2,880,0,0,'paid'],['02','サンプルB','スーツ','inspecting',1,1800,-3,-1,'pay_on_pickup'],['03','サンプルC','コート','cleaning',1,2200,-2,0,'paid'],['04','サンプルD','ワンピース','finishing',1,1600,-2,1,'paid'],['05','サンプルE','セーター','ready',2,2000,-4,-1,'pay_on_pickup'],['06','サンプルF','ジャケット','stored',1,1500,-40,-35,'pay_on_pickup'],['07','サンプルG','ワイシャツ','rewash',1,440,-2,0,'paid'],['08','サンプルH','スーツ','delivered',1,1800,-2,-1,'paid'],['09','サンプルI','コート','delivered',1,2200,-5,-3,'unpaid']];
+                orders=specs.map(([id,name,item,status,count,amount,received,due,payment],i)=>({id,order_number:'DEMO-'+id,customer_number:'C-DEMO-'+id,full_name:name,item_name:item,status,item_count:count,total_amount:amount,received_date:day(received),promised_date:day(due),delivered_date:status==='delivered'?day(i===7?0:-2):null,payment,notified:status==='stored',updated_at:new Date().toISOString()}));
+                settings={name:'サンプルクリーニング店',open:'09:00',close:'19:00',holiday:'水曜日',price:440,line:true};currentFilter='all';
+              }
+              function flags(o){const open=!['delivered','cancelled'].includes(o.status), working=open&&!['ready','stored'].includes(o.status);return [...(working&&o.promised_date===day()?['due_today']:[]),...(working&&o.promised_date<day()?['overdue']:[]),...(['ready','stored'].includes(o.status)&&!o.notified?['ready_not_notified']:[]),...(['ready','stored'].includes(o.status)&&o.promised_date<=day(-30)?['long_storage']:[]),...(o.status==='rewash'?['rewash']:[]),...(o.status==='delivered'&&o.payment==='unpaid'?['delivered_unpaid']:[])];}
+              function mockDashboard(){
+                const from=elements.fromDate.value,to=elements.toDate.value; if(from>to)throw new Error('開始日は終了日以前にしてください。');
+                const between=d=>!!d&&from<=d&&d<=to;
+                const sum=(xs,k)=>xs.reduce((a,o)=>a+Number(o[k]||0),0);
+                const summary=xs=>({delivered_sales:sum(xs,'total_amount'),delivered_order_count:xs.length,delivered_item_count:sum(xs,'item_count'),delivered_customer_count:new Set(xs.map(o=>o.customer_number)).size});
+                const delivered=orders.filter(o=>o.status==='delivered'&&between(o.delivered_date)),received=orders.filter(o=>between(o.received_date));
+                const today=summary(orders.filter(o=>o.status==='delivered'&&o.delivered_date===day()));
+                const period={...summary(delivered),received_amount:sum(received,'total_amount'),received_order_count:received.length,received_item_count:sum(received,'item_count'),new_customer_count:received.length,repeat_customer_count:0,active_customer_count:orders.length};period.average_ticket=period.delivered_customer_count?Math.round(period.delivered_sales/period.delivered_customer_count):0;
+                const countFlag=key=>orders.filter(o=>flags(o).includes(key)).length;
+                const tasks={due_today_count:countFlag('due_today'),overdue_work_count:countFlag('overdue'),ready_not_notified_count:countFlag('ready_not_notified'),uncollected_count:orders.filter(o=>['ready','stored'].includes(o.status)).length,long_storage_count:countFlag('long_storage'),rewash_count:countFlag('rewash'),delivered_unpaid_count:countFlag('delivered_unpaid')};
+                const status_counts={};Object.keys(STATUS_LABELS).forEach(k=>status_counts[k]=orders.filter(o=>o.status===k).length);status_counts.open_total=orders.filter(o=>!['delivered','cancelled'].includes(o.status)).length;
+                const payment_summary={};['paid','pay_on_pickup','unpaid','refunded'].forEach(k=>{const rows=delivered.filter(o=>o.payment===k);payment_summary[k+'_count']=rows.length;payment_summary[k+'_amount']=sum(rows,'total_amount')});
+                const dates=[...new Set(delivered.map(o=>o.delivered_date))].sort();const daily_sales=dates.map(date=>({date,sales:sum(delivered.filter(o=>o.delivered_date===date),'total_amount')}));
+                const top_items=[...new Set(delivered.map(o=>o.item_name))].map(item_name=>{const rows=delivered.filter(o=>o.item_name===item_name);return {item_name,category:'衣類',quantity:sum(rows,'item_count'),sales:sum(rows,'total_amount')}}).sort((a,b)=>b.sales-a.sales);
+                return {shop:{shop_name:settings.name},generated_at:new Date().toISOString(),range:{from_date:from,to_date:to},today_summary:today,period_summary:period,tasks,status_counts,alert_orders:orders.map(o=>({...o,alert_codes:flags(o)})).filter(o=>o.alert_codes.length),daily_sales,top_items,top_options:[],payment_summary,recent_orders:[...orders].sort((a,b)=>b.updated_at.localeCompare(a.updated_at))};
+              }
+              function showView(view,filter='all'){
+                if(!demoUnlocked||!Object.hasOwn(demoLabels,view))return;
+                activeView=view;currentFilter=filter;$('cleanTitle').textContent=demoLabels[view];$('cleanDashboard').hidden=view!=='dashboard';document.querySelectorAll('.clean-view').forEach(el=>el.hidden=el.id!=='clean-'+view);
+                document.querySelectorAll('.clean-nav [data-clean-view]').forEach(el=>{if(el.dataset.cleanView===view)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current')});
+                if(view==='dashboard')loadDashboard();else renderView();window.scrollTo(0,0);
+              }
+              const demoText=s=>escapeHtml(s);
+              function orderRows(rows,mode){return rows.length?rows.map(o=>`<article class="clean-order"><div><strong>${demoText(o.order_number)}　${demoText(o.full_name)}</strong><p>${demoText(o.item_name)} ${o.item_count}点・${formatYen(o.total_amount)}｜仕上がり予定 ${demoText(o.promised_date)}</p><span class="status-badge status-${demoText(o.status)}">${demoText(STATUS_LABELS[o.status])}</span></div><div>${mode==='staff'&&nextStatus[o.status]&&!['ready','stored'].includes(o.status)?`<button type="button" class="button button-secondary" data-advance="${o.id}">${demoText(STATUS_LABELS[nextStatus[o.status]])}へ</button>`:mode==='handover'&&['ready','stored'].includes(o.status)?`<button type="button" class="button button-primary" data-deliver="${o.id}">受け渡し完了（模擬）</button>`:''}</div></article>`).join(''):'<p class="empty">該当する架空注文はありません。</p>'}
+              function listRows(){let rows=orders;if(activeView==='staff')rows=rows.filter(o=>!['delivered','cancelled','ready','stored'].includes(o.status));if(activeView==='handover')rows=rows.filter(o=>['ready','stored'].includes(o.status));if(activeView==='followup')rows=rows.filter(o=>['ready','stored'].includes(o.status)||flags(o).length);if(currentFilter==='uncollected')rows=rows.filter(o=>['ready','stored'].includes(o.status));else if(currentFilter==='exception')rows=rows.filter(o=>flags(o).some(x=>['rewash','delivered_unpaid'].includes(x)));else if(currentFilter==='period_delivered')rows=rows.filter(o=>o.status==='delivered'&&o.delivered_date>=elements.fromDate.value&&o.delivered_date<=elements.toDate.value);else if(currentFilter==='today_delivered')rows=rows.filter(o=>o.status==='delivered'&&o.delivered_date===day());else if(currentFilter==='period_received')rows=rows.filter(o=>o.received_date>=elements.fromDate.value&&o.received_date<=elements.toDate.value);else if(currentFilter!=='all')rows=rows.filter(o=>flags(o).includes(currentFilter));return rows;}
+              function renderView(){
+                const root=$('clean-body-'+activeView);if(!root)return;
+                if(['reception','staff','handover','followup'].includes(activeView)){
+                  root.innerHTML=`<p class="clean-note">架空注文だけを表示します。実際の登録・通知・決済は行いません。</p>${activeView==='reception'?'<label for="cleanSearch">受付番号・顧客名・品物を検索</label><input id="cleanSearch" placeholder="DEMO-01 / サンプルA / ワイシャツ">':''}<div class="clean-actions"><button type="button" class="button button-secondary" id="cleanAll">絞り込み解除</button><span class="clean-pill" id="cleanListCount"></span></div><div id="cleanOrderList"></div>`;
+                  const update=()=>{let rows=listRows();const q=($('cleanSearch')?.value||'').trim().toLowerCase();if(q)rows=rows.filter(o=>[o.order_number,o.full_name,o.item_name].some(x=>x.toLowerCase().includes(q)));$('cleanListCount').textContent=rows.length+'件';$('cleanOrderList').innerHTML=orderRows(rows,activeView)};
+                  $('cleanAll').onclick=()=>{currentFilter='all';if($('cleanSearch'))$('cleanSearch').value='';update()};if($('cleanSearch'))$('cleanSearch').oninput=update;update();
+                }else if(activeView==='customers'){
+                  root.innerHTML='<p class="clean-note">架空会員を検索できます。実際の会員証発行やLINE登録は行いません。</p><label for="cleanCustomerSearch">顧客名・会員番号</label><input id="cleanCustomerSearch" placeholder="サンプルA"><div id="cleanCustomerList"></div>';
+                  const update=()=>{const q=$('cleanCustomerSearch').value.trim().toLowerCase();const rows=orders.filter(o=>(currentFilter!=='period_received'||(o.received_date>=elements.fromDate.value&&o.received_date<=elements.toDate.value))&&[o.full_name,o.customer_number].some(x=>x.toLowerCase().includes(q)));$('cleanCustomerList').innerHTML=rows.map(o=>`<article class="clean-order"><div><strong>${demoText(o.full_name)}　${demoText(o.customer_number)}</strong><p>品物：${demoText(o.item_name)}｜${demoText(STATUS_LABELS[o.status])}</p></div><button type="button" class="button button-secondary" data-member="${o.id}">会員証表示例</button></article>`).join('')||'<p>該当なし</p>'};$('cleanCustomerSearch').oninput=update;update();
+                }else if(activeView==='settings'){
+                  root.innerHTML=`<p class="clean-note">店舗設定の模擬入力・保存です。実店舗の営業情報やLINEには反映しません。</p><div class="clean-form"><label>店舗名<input id="cleanShopName" value="${demoText(settings.name)}" maxlength="60"></label><label>定休日<input id="cleanHoliday" value="${demoText(settings.holiday)}" maxlength="30"></label><label>開店<input id="cleanOpen" type="time" value="${settings.open}"></label><label>閉店<input id="cleanClose" type="time" value="${settings.close}"></label><label>ワイシャツ料金（税込・円）<input id="cleanPrice" type="number" min="0" max="99999" value="${settings.price}"></label><label>LINE案内<select id="cleanLine"><option value="on" ${settings.line?'selected':''}>ON（表示例）</option><option value="off" ${!settings.line?'selected':''}>OFF</option></select></label></div><button type="button" class="button button-primary" id="cleanSaveSettings">模擬保存</button><p id="cleanSaveMessage" role="status"></p>`;
+                  $('cleanSaveSettings').onclick=()=>{const name=$('cleanShopName').value.trim(),open=$('cleanOpen').value,close=$('cleanClose').value,price=Number($('cleanPrice').value);if(!name||!open||!close||open>=close||!$('cleanPrice').value||!Number.isFinite(price)||price<0||price>99999){$('cleanSaveMessage').textContent='入力内容を確認してください。';return}settings={name,open,close,holiday:$('cleanHoliday').value.trim(),price,line:$('cleanLine').value==='on'};$('cleanSaveMessage').textContent='模擬保存しました。本番には反映されません。';};
+                }else if(activeView==='photo')root.innerHTML='<p>受付品の写真・状態を記録する既存機能です。</p><p class="clean-note">この安全な公開DEMOでは写真撮影・アップロードを行いません。実店舗導入時に既存のPC写真管理・タブレット撮影を利用します。</p>';
+                else if(activeView==='print')root.innerHTML='<p>受付票・品物タグの既存印刷機能です。</p><p class="clean-note">この公開DEMOでは実際のタグ発行・QR生成を行いません。</p><article class="clean-order"><div><strong>受付票サンプル｜DEMO-01</strong><p>ワイシャツ 2点 / 880円 / 架空データ</p></div></article>';
+                else if(activeView==='guide')root.innerHTML='<p>① 左メニューまたは集計カードから画面を選択。② 作業工程・受け渡しでは架空注文の状態を更新。③ 戻るボタンでダッシュボードへ。④ 店舗設定で模擬保存。⑤ DEMO終了・初期化で架空データをリセット。</p><p class="clean-note">このページは既存オーナー画面の集計UIを再利用した独立デモです。写真・印刷・実LINE連携・実決済・実店舗設定・予約／注文新規登録は対象外です。再読み込みで初期状態に戻ります。</p>';
+              }
+          
+          
+          seedDemo(); elements.fromDate.value=day(-60);elements.toDate.value=day();let d=mockDashboard();let n=0;const check=(label,ok)=>{assert.ok(ok,label);console.log('PASS',label);n++};
+          check('nine fixture orders',orders.length===9);check('today sales',d.today_summary.delivered_sales===1800);check('period sales',d.period_summary.delivered_sales===4000);check('received order count',d.period_summary.received_order_count===9);check('payment sum',d.payment_summary.paid_amount+d.payment_summary.unpaid_amount===4000);check('open status total',d.status_counts.open_total===7);check('long storage',d.tasks.long_storage_count===1);check('uncollected count',d.tasks.uncollected_count===2);check('overdue count',d.tasks.overdue_work_count===1);check('due today count',d.tasks.due_today_count===3);check('unnotified count',d.tasks.ready_not_notified_count===1);check('daily sales sum',d.daily_sales.reduce((a,x)=>a+x.sales,0)===d.period_summary.delivered_sales);activeView='reception';currentFilter='today_delivered';check('today card filter',listRows().length===1);elements.fromDate.value=day();currentFilter='period_delivered';check('period delivered filter',listRows().length===1);currentFilter='period_received';check('period received filter',listRows().length===1);elements.fromDate.value=day(-60);orders.find(o=>o.id==='05').status='delivered';orders.find(o=>o.id==='05').delivered_date=day();check('delivery reflected in sales',mockDashboard().today_summary.delivered_sales===3800);check('delivery reflected in uncollected',mockDashboard().tasks.uncollected_count===1);seedDemo();check('reset',mockDashboard().today_summary.delivered_sales===1800);console.log(n+'/18 PASS');
+          FIXTURE_JS
+          cat > "$RUNNER_TEMP/cleaning-demo/browser_qa.py" <<'BROWSER_PY'
+          from pathlib import Path
+          from playwright.sync_api import sync_playwright, expect
+          url=Path('owner-demo.html').resolve().as_uri()
+          with sync_playwright() as pw:
+              browser=pw.chromium.launch(headless=True)
+              for width,height in [(1440,900),(820,1180),(390,844)]:
+                  context=browser.new_context(viewport={'width':width,'height':height},timezone_id='Asia/Tokyo')
+                  page=context.new_page(); external=[]; errors=[]
+                  page.on('request',lambda r: external.append(r.url) if r.url.startswith(('https://','http://')) else None)
+                  page.on('pageerror',lambda e: errors.append(str(e)))
+                  page.goto(url);expect(page.locator('#cleanGate')).to_be_visible();expect(page.locator('#cleanApp')).to_be_hidden()
+                  page.locator('#demoPin').fill('9999');page.locator('#cleanForm button').click();expect(page.locator('#cleanError')).to_contain_text('1234');expect(page.locator('#cleanApp')).to_be_hidden()
+                  page.locator('#demoPin').fill('1234');page.locator('#cleanForm button').click();expect(page.locator('#cleanDashboard')).to_be_visible();expect(page.locator('#todaySales')).to_have_text('1,800円');expect(page.locator('#taskUncollected')).to_have_text('2')
+                  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 2'),f'horizontal overflow {width}'
+                  def nav(view):
+                      page.locator(f'.clean-nav [data-clean-view="{view}"]').click()
+                      expect(page.locator('.clean-nav [aria-current=page]')).to_have_attribute('data-clean-view',view)
+                      expect(page.locator('#cleanDashboard' if view=='dashboard' else '#clean-'+view)).to_be_visible()
+                  # Every menu can be reached, including those below the viewport.
+                  for view in ['reception','staff','handover','followup','customers','settings','photo','print','guide','dashboard']: nav(view)
+                  page.locator('#taskUncollected').click();expect(page.locator('#clean-handover')).to_be_visible();expect(page.locator('#cleanListCount')).to_have_text('2件')
+                  page.locator('#clean-handover .clean-back').click();expect(page.locator('#cleanDashboard')).to_be_visible()
+                  page.locator('#todaySales').click();expect(page.locator('#cleanListCount')).to_have_text('1件');expect(page.locator('#cleanOrderList')).to_contain_text('DEMO-08')
+                  nav('reception');page.locator('#cleanSearch').fill('サンプルA');expect(page.locator('#cleanListCount')).to_have_text('1件');expect(page.locator('#cleanOrderList')).to_contain_text('DEMO-01')
+                  page.locator('#cleanSearch').fill('存在しない');expect(page.locator('#cleanListCount')).to_have_text('0件')
+                  nav('staff');page.locator('[data-advance="01"]').click();expect(page.locator('#cleanOrderList')).to_contain_text('検品中')
+                  for _ in range(3): page.locator('[data-advance="01"]').click()
+                  expect(page.locator('[data-advance="01"]')).to_have_count(0)
+                  nav('handover');expect(page.locator('#cleanListCount')).to_have_text('3件');page.locator('[data-deliver="01"]').click();expect(page.locator('#cleanListCount')).to_have_text('2件')
+                  nav('dashboard');expect(page.locator('#todaySales')).to_have_text('2,680円')
+                  page.locator('[data-preset="today"]').click();expect(page.locator('#periodSales')).to_have_text('2,680円')
+                  nav('customers');page.locator('#cleanCustomerSearch').fill('サンプルA');expect(page.locator('#cleanCustomerList .clean-order')).to_have_count(1);page.locator('[data-member="01"]').click();expect(page.locator('#toast')).to_contain_text('C-DEMO-01')
+                  nav('settings');page.locator('#cleanShopName').fill('DEMO変更店舗');page.locator('#cleanSaveSettings').click();expect(page.locator('#cleanSaveMessage')).to_contain_text('模擬保存しました')
+                  nav('dashboard');expect(page.locator('#connectionStatus')).to_contain_text('DEMO変更店舗');nav('settings');expect(page.locator('#cleanShopName')).to_have_value('DEMO変更店舗')
+                  page.locator('#cleanReset').click();expect(page.locator('#todaySales')).to_have_text('1,800円');nav('settings');expect(page.locator('#cleanShopName')).to_have_value('サンプルクリーニング店')
+                  page.locator('#cleanLogout').click();expect(page.locator('#cleanApp')).to_be_hidden();expect(page.locator('#cleanGate')).to_be_visible()
+                  page.goto(url+'?view=staff');page.locator('#demoPin').fill('1234');page.locator('#cleanForm button').click();expect(page.locator('#clean-staff')).to_be_visible();expect(page.locator('#cleanDashboard')).to_be_hidden()
+                  assert not external,external
+                  assert not errors,errors
+                  assert page.evaluate('document.documentElement.scrollWidth <= innerWidth + 2'),f'horizontal overflow {width}'
+                  context.close();print(f'PASS {width}: login, all 10 views, cards/back, order search, workflow, delivery/sales, customer search, settings/reset, direct entry, no external requests/errors')
+              browser.close()
+          BROWSER_PY
+          TZ=Asia/Tokyo node "$RUNNER_TEMP/cleaning-demo/fixture-test.cjs"
+          python "$RUNNER_TEMP/cleaning-demo/patch.py"
+          python "$RUNNER_TEMP/cleaning-demo/browser_qa.py"
+      - name: Commit verified demo only
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object owner.html)" = '05ba1caaeeb05d70f2398b073c8345fc3e8bd72d'
+          test -z "$(git diff --name-only)"
+          git add -- owner-demo.html
+          test "$(git diff --cached --name-only)" = 'owner-demo.html'
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'CLEANING: isolated owner dashboard with management navigation'
+          git push origin HEAD:main
+      - name: Request Pages publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/pages/builds" || echo 'Automatic Pages publication will be checked independently'
