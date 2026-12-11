@@ -103,7 +103,7 @@
     @media(max-width:780px){.topbar,.prepare-row{align-items:flex-start;flex-direction:column}.connection,.hero-grid{grid-template-columns:1fr}.check-grid,.case-grid{grid-template-columns:1fr}.count-grid,.screen-grid{grid-template-columns:repeat(2,1fr)}.top-actions{justify-content:flex-start}}
     @media(max-width:480px){.count-grid,.screen-grid,.case-actions{grid-template-columns:1fr}}
   </style>
-</head>
+<link rel="stylesheet" href="cleaning-support.css?v=r13c"></head>
 <body>
   <main class="container">
     <section class="panel">
@@ -120,7 +120,7 @@
           <span id="readyDot" class="ready-dot"></span>
           <span id="readyText" class="ready-text">未確認</span>
           <button id="checkButton" class="button secondary" type="button">一括チェック</button>
-          <a class="button secondary" href="demo-guide.html?v=cleaning-18">デモガイド</a>
+          <a class="button secondary" href="demo-guide.html?v=cleaning-18">デモガイド</a><button type="button" id="clean-support-entry" data-role="owner">操作サポート</button>
         </div>
       </div>
 
@@ -550,5 +550,5 @@
 
     renderChecks();renderScreens();runChecks();
   </script>
-</body>
+<script src="cleaning-support.js?v=r13c"></script></body>
 </html>
