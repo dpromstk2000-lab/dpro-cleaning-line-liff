@@ -1,4 +1,4 @@
-name: DPRO CLEANING R13C candidate isolated QA
+name: DPRO CLEANING R13C candidate isolated QA FIX1
 on:
   workflow_dispatch:
   push:
@@ -2294,12 +2294,22 @@ jobs:
            except Exception as e:results.append({'name':name,'status':'FAIL','detail':str(e)});print('FAIL',name,str(e)[:700],flush=True)
           def within(page,sel):
            b=page.locator(sel).bounding_box();sz=page.viewport_size;assert b and b['x']>=-1 and b['y']>=-1 and b['x']+b['width']<=sz['width']+1 and b['y']+b['height']<=sz['height']+1,(sel,b,sz)
+          def close_tab(q,parent):
+           # window.close() can destroy the popup before click acknowledgement.
+           # Require the real close event; do not ignore any other failure.
+           assert not q.is_closed() and not parent.is_closed()
+           with q.expect_event('close',timeout=6500):
+            try:q.locator('#close-tab').click(no_wait_after=True)
+            except Exception as exc:
+             if 'Target page, context or browser has been closed' not in str(exc) or not q.is_closed():raise
+           assert q.is_closed() and not parent.is_closed()
+           assert parent.locator('dialog[open]').count()==1
           def test_owner(w):
            ctx=browser.new_context(viewport={'width':w,'height':800 if w>400 else 720},has_touch=w<400,is_mobile=False);wire(ctx);p=ctx.new_page();p.set_default_timeout(6500);p.goto(base+'owner-demo.html');p.locator('#demoPin').fill('1234');p.locator('#cleanForm button').click();p.locator('#cleanTitle').wait_for();assert p.locator('#clean-support-entry').count()==1;assert p.locator('.clean-nav-bottom').evaluate('(e)=>e.lastElementChild.id')=='clean-support-entry';p.locator('#clean-support-entry').click();assert p.locator('dialog[open] .clean-support-cards > *').count()==3;within(p,'dialog');p.screenshot(path=str(ev/f'popup-{w}.png'));p.keyboard.press('Escape');assert not p.locator('dialog').evaluate('e=>e.open');p.locator('[data-clean-view="reception"]').first.click();p.locator('#cleanSearch').fill('DEMO-01');p.locator('#clean-support-entry').click();p.locator('dialog [data-close]').click();assert p.locator('#cleanSearch').input_value()=='DEMO-01';p.locator('#clean-support-entry').click();
            with ctx.expect_page() as pop:p.locator('dialog .clean-blue').click()
-           q=pop.value;q.wait_for_load_state();assert 'role=owner' in q.url;assert q.locator('#role-title').inner_text()=='店舗・オーナー管理';q.locator('#close-tab').click();assert q.is_closed();None
+           q=pop.value;q.wait_for_load_state();assert 'role=owner' in q.url;assert q.locator('#role-title').inner_text()=='店舗・オーナー管理';close_tab(q,p);None
            with ctx.expect_page() as pop:p.locator('dialog .clean-yellow').click()
-           q=pop.value;q.wait_for_load_state();assert 'role=owner' in q.url;q.locator('#close-tab').click();assert q.is_closed();p.locator('dialog [data-close]').click();p.locator('#clean-support-entry').click();p.locator('dialog .clean-green').click();
+           q=pop.value;q.wait_for_load_state();assert 'role=owner' in q.url;close_tab(q,p);p.locator('dialog [data-close]').click();p.locator('#clean-support-entry').click();p.locator('dialog .clean-green').click();
            for i in range(10):
             p.wait_for_timeout(100);within(p,'.clean-tut');r=p.locator('.clean-tut').bounding_box();h=p.locator('.clean-tut-highlight').bounding_box();assert h and h['width']>0 and h['height']>0,(i,h);overlap=max(0,min(r['x']+r['width'],h['x']+h['width'])-max(r['x'],h['x']))*max(0,min(r['y']+r['height'],h['y']+h['height'])-max(r['y'],h['y']));assert overlap<1,(i,overlap,r,h);p.locator('.clean-tut [data-tut=next]').click();
            assert p.locator('.clean-tut').is_hidden();assert p.locator('#cleanTitle').inner_text()=='店頭受付・注文管理';assert p.locator('#cleanSearch').input_value()=='DEMO-01';p.locator('#clean-support-entry').click();p.locator('dialog .clean-green').click();p.wait_for_timeout(150);r=p.locator('.clean-tut').bounding_box();a=p.locator('.clean-tut-handle').bounding_box();x=a['x']+20;y=a['y']+15
@@ -2316,7 +2326,7 @@ jobs:
            ctx=browser.new_context(viewport={'width':w,'height':800});wire(ctx);p=ctx.new_page();p.set_default_timeout(6500);p.goto(base+name+'.html');assert p.locator('#clean-support-entry').count()==1;assert p.locator('#dpro-tutorial-launcher').count()==0;p.locator('#clean-support-entry').click(timeout=4000);assert p.locator('dialog[open] .clean-support-cards > *').count()==3;within(p,'dialog');p.keyboard.press('Escape');assert not p.locator('dialog').evaluate('e=>e.open');p.locator('#clean-support-entry').click();role=p.locator('#clean-support-entry').get_attribute('data-role')
            for color,file in [('blue','cleaning-operation-guide.html'),('yellow','cleaning-support-print.html')]:
             with ctx.expect_page() as pop:p.locator('dialog .clean-'+color).click()
-            q=pop.value;q.wait_for_load_state();assert q.url.endswith(file+'?role='+role);q.locator('#close-tab').click();assert q.is_closed()
+            q=pop.value;q.wait_for_load_state();assert q.url.endswith(file+'?role='+role);close_tab(q,p)
            with ctx.expect_page() as pop:p.locator('dialog .clean-green').click()
            q=pop.value;q.wait_for_load_state();assert q.url.endswith('owner-demo.html?tutorial=start');assert q.locator('#cleanApp').is_hidden();q.close();ctx.close()
           def test_docs(role):
