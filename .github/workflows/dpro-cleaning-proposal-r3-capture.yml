@@ -1,0 +1,213 @@
+name: DPRO CLEANING Proposal R3 - isolated capture only
+on:
+  push:
+    branches:
+      - qa-cleaning-proposal-r3
+    paths:
+      - '.github/workflows/dpro-cleaning-proposal-r3-capture.yml'
+permissions:
+  contents: read
+jobs:
+  capture:
+    if: github.repository == 'dpromstk2000-lab/dpro-cleaning-line-liff' && github.event_name == 'push' && github.ref == 'refs/heads/qa-cleaning-proposal-r3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Confirm dedicated QA branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "dpromstk2000-lab/dpro-cleaning-line-liff"
+          test "$GITHUB_EVENT_NAME" = "push"
+          test "$GITHUB_REF" = "refs/heads/qa-cleaning-proposal-r3"
+      - name: Read fixed source only
+        uses: actions/checkout@v4
+        with:
+          ref: '00253367ad2665c1c4529791d4678ced9e66be40'
+          path: fixed-source
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare approved browser and fonts (network allowed only for dependency preparation)
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright"
+          pip install playwright==1.51.0 pymupdf==1.25.5
+          python -m playwright install --with-deps chromium
+          sudo apt-get install -y fonts-noto-cjk
+      - name: Stage capture script
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cleaning-r3-evidence"
+          cat > "$RUNNER_TEMP/cleaning-r3-capture.py" <<'PY'
+          import datetime as dt, hashlib, json, mimetypes, os, pathlib, socket, subprocess, sys
+          from urllib.parse import urlsplit, parse_qs
+          from playwright.sync_api import sync_playwright
+
+          SHA = "00253367ad2665c1c4529791d4678ced9e66be40"
+          BLOBS = {'cleaning-operation-guide.html': 'd283ce022d71cd78a94b668ab12872bc47b607c7', 'cleaning-support-data.js': '824d1fbfde43d1ecf82eedebe7daf097cda07fc4', 'cleaning-support-print.html': 'd386fe5f9424c0323f244cb00f72888d70fc7553', 'cleaning-support.css': 'd9250b99771822e5f376f8338b375224f009dab0', 'cleaning-support.js': '2612ffc206a5b60ebeecbb60f591f1da9c469cb3', 'demo-guide.html': '226093d06c233b824ef8f9d85c0e72e120596b21', 'item-photo-ipad.html': '908a9ce45f12e2d2ec7b6ddfa55dc279db12dde3', 'item-photo.html': '241e5ad3bf3d07925104c1dadf533df6351e242a', 'member.html': 'bc2810c798987b09c824290e160aff1be2e55e19', 'owner-demo.html': 'a0412d69d9449216084925afbda18dfb541e673a', 'owner-followup.html': 'b7b2dc0103803e2bd798560cc3fda507ed4ee648', 'owner-ipad.html': 'c27c1d22cd1a2daf7095002ea259bed37b7a3f27', 'owner-settings.html': '6c228f6400fbe168d61632a794ce5cca614bf3dd', 'owner.html': 'f584fe2555f3e3016420dfec8fed947760bcc7ed', 'print.html': '2e1e836fa9a67c8792cf223f535583242a98b236', 'reception.html': '83df8826d7d6c7237d8e3b6111f6f219012703e8', 'staff.html': 'c57961913c422180f7fa59ff9df91e12ec17d8b3', 'system-check.html': '19caf589b22bb17c3baff67abeb5e14176ef0465', 'tutorial-guide.html': 'ace6f67fa15c98e2320848dfbbb08aadb6e9cea1'}
+          SOURCE = pathlib.Path(sys.argv[1])
+          OUT = pathlib.Path(sys.argv[2])
+          OUT.mkdir(parents=True, exist_ok=True)
+          BASE = "http://127.0.0.1:8765/"
+          API = "dpro-cleaning-line-api.dpromstk2000.workers.dev"
+          TOKEN = "QA-FICTITIOUS-MEMBER-R3"
+          VIEWS = {"dashboard":"ダッシュボード","reception":"店頭受付・注文管理","staff":"作業工程","handover":"受け渡し","followup":"未受取・長期保管","customers":"顧客・会員証","settings":"店舗設定","photo":"品物写真・状態記録","print":"受付票・タグ"}
+          manifest = {"source_sha":SHA,"workflow_sha":sys.argv[3],"run_id":sys.argv[4],
+           "scope":"independent demo built-in fiction; member.html exact single synthetic GET; no real API",
+           "screens":[],"requests":[],"errors":[],"network":{},"verified_blobs":{}}
+          def now(): return dt.datetime.now(dt.timezone.utc).isoformat()
+          def sha256(b): return hashlib.sha256(b).hexdigest()
+          def save():
+           (OUT/"capture-manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2),encoding="utf-8")
+          def require(test,msg):
+           if not test: raise RuntimeError(msg)
+          def fail(label, exc): manifest["errors"].append({"phase":label,"message":str(exc)[:2000]}); save()
+          def fixture():
+           today=dt.date.today()
+           def day(n): return (today+dt.timedelta(days=n)).isoformat()
+           def order(code,status,when,paid,amount,items):
+            return dict(order_number=code,pickup_number=code,status=status,promised_date=day(when),
+                        delivered_date=day(when) if status=="delivered" else None,
+                        received_date=day(when-3),received_at=day(when-3)+"T09:00:00+09:00",delivered_at=day(when)+"T10:00:00+09:00" if status=="delivered" else None,item_count=sum(i["quantity"] for i in items),payment_status=paid,total_amount=amount,items=items)
+           shirts=[dict(item_name="ワイシャツ",quantity=2,line_amount=880,options=[],customer_visible_note="架空の受付メモ")]
+           coat=[dict(item_name="コート",quantity=1,line_amount=2200,options=[{"option_name":"シミ抜き"}],customer_visible_note="襟を確認")]
+           return {"ok":True,"member":{"full_name":"サンプル会員","customer_number":"QA-DEMO-001","phone_masked":"***-****-0000"},
+           "shop":{"shop_name":"架空クリーニング店","shop_name_short":"架空店","receipt_note":"撮影専用の架空データです。"},
+           "orders":[order("QA-READY-001","ready",0,"pay_on_pickup",880,shirts),
+           order("QA-WORK-002","cleaning",2,"paid",2200,coat),
+           order("QA-HISTORY-003","delivered",-7,"paid",880,shirts)]}
+          def capture(page,label,filename,source,condition,selector):
+           page.locator(selector).wait_for(state="visible",timeout=8000)
+           page.evaluate("document.fonts.ready")
+           page.wait_for_timeout(250)
+           require(page.locator(selector).inner_text().strip(), "empty visible content")
+           page.evaluate("window.scrollTo(0,0)")
+           page.screenshot(path=str(OUT/filename),full_page=True,animations="disabled",timeout=15000)
+           b=(OUT/filename).read_bytes()
+           require(b.startswith(b"\x89PNG\r\n\x1a\n") and len(b)>1000,"invalid PNG")
+           manifest["screens"].append({"role":label,"file":filename,"source_file":source,"blob_sha":BLOBS[source],
+           "source_sha":SHA,"source_url":f"https://github.com/dpromstk2000-lab/dpro-cleaning-line-liff/blob/{SHA}/{source}",
+           "utc":now(),"viewport":page.viewport_size,"condition":condition,"status":"CAPTURED_REVIEW_REQUIRED",
+           "sha256":sha256(b),"horizontal_overflow":page.evaluate("document.documentElement.scrollWidth>innerWidth+1")})
+           save()
+          def main():
+           # Network namespace is established by the runner before launching the browser.
+           # No browser policy bypass, no alternate executable, no custom launch switches.
+           manifest["network"]["interfaces"]=socket.if_nameindex()
+           require({name for _,name in socket.if_nameindex()}=={"lo"},"network namespace not isolated")
+           require(subprocess.check_output(["git","-C",str(SOURCE),"rev-parse","HEAD"],text=True).strip()==SHA,"wrong source SHA")
+           assets={}
+           for n,expected in BLOBS.items():
+            b=(SOURCE/n).read_bytes()
+            actual=hashlib.sha1(b"blob "+str(len(b)).encode()+b"\0"+b).hexdigest()
+            require(actual==expected,"blob mismatch: "+n)
+            assets[n]=b;manifest["verified_blobs"][n]=actual
+           data=fixture()
+           (OUT/"member-fixture.json").write_text(json.dumps(data,ensure_ascii=False,indent=2),encoding="utf-8")
+           save()
+           with sync_playwright() as pw:
+            browser=pw.chromium.launch()
+            def context(width,height,mode):
+             ctx=browser.new_context(viewport={"width":width,"height":height},device_scale_factor=1,
+                 has_touch=width<400,service_workers="block",accept_downloads=False,locale="ja-JP",timezone_id="Asia/Tokyo")
+             def route(r):
+              req=r.request; u=urlsplit(req.url); name=u.path.lstrip("/")
+              event={"mode":mode,"method":req.method,"host":u.netloc,"path":u.path}
+              if req.method=="GET" and u.scheme=="http" and u.netloc=="127.0.0.1:8765" and name in assets:
+               mime=mimetypes.guess_type(name)[0] or "application/octet-stream"
+               r.fulfill(status=200,body=assets[name],content_type=mime+"; charset=utf-8");return
+              if mode=="member-fixture" and req.method=="GET" and u.scheme=="https" and u.netloc==API and u.path=="/api/member/summary" and parse_qs(u.query)=={"token":[TOKEN]}:
+               event["decision"]="MOCK_FULFILL_NO_NETWORK";manifest["requests"].append(event)
+               r.fulfill(status=200,content_type="application/json",headers={"Access-Control-Allow-Origin":"*"},body=json.dumps(data,ensure_ascii=False));return
+              event["decision"]="BLOCK";manifest["requests"].append(event);r.abort()
+             ctx.route("**/*",route)
+             def websocket(ws):
+              u=urlsplit(ws.url);manifest["requests"].append({"mode":mode,"method":"WEBSOCKET","host":u.netloc,"path":u.path,"decision":"BLOCK"})
+              ws.close()
+             ctx.route_web_socket("**/*",websocket)
+             ctx.on("page",lambda p:p.on("pageerror",lambda e:manifest["errors"].append({"phase":mode,"message":str(e)[:1000]})))
+             return ctx
+            for w,h in [(1440,960),(390,844)]:
+             ctx=context(w,h,"independent")
+             try:
+              p=ctx.new_page();p.set_default_timeout(8000)
+              p.goto(BASE+"owner-demo.html",wait_until="load")
+              capture(p,"管理者DEMO入口",f"demo-{w}-gate.png","owner-demo.html","独立DEMO／ログイン前","#cleanGate")
+              p.locator("#demoPin").fill("1234");p.locator("#cleanForm button").click()
+              p.locator("#cleanApp").wait_for(state="visible")
+              for v,title in VIEWS.items():
+               try:
+                p.locator(f'.clean-nav [data-clean-view="{v}"]').click()
+                require(p.locator("#cleanTitle").inner_text()==title,"unexpected view")
+                sel="#cleanDashboard" if v=="dashboard" else "#clean-body-"+v
+                p.locator(sel).wait_for(state="visible")
+                if v in ("reception","staff","handover","followup"):
+                 require(p.locator("#cleanOrderList .clean-order").count()>0,"no fictional orders")
+                if v=="customers":require(p.locator("#cleanCustomerList .clean-order").count()>0,"no fictional customers")
+                if v=="settings":require(bool(p.locator("#cleanShopName").input_value()),"empty settings")
+                if v=="dashboard":
+                 p.locator("#connectionStatus.success").wait_for(state="visible")
+                 require("架空" in p.locator("#connectionStatus").inner_text(),"unexpected dashboard condition")
+                note={"photo":"説明のみ、撮影・アップロードなし","print":"受付票サンプルのみ、実タグ発行なし","reception":"注文管理、新規受付なし","customers":"管理側、本人用会員証ではない"}.get(v,"内蔵架空データ、閲覧のみ")
+                capture(p,title,f"demo-{w}-{v}.png","owner-demo.html","独立DEMO／"+note,sel)
+               except Exception as e:fail(f"{w}/{v}",e)
+             except Exception as e:fail(f"{w}/gate",e)
+             finally:ctx.close()
+             ctx=context(w,h,"member-fixture")
+             try:
+              p=ctx.new_page();p.set_default_timeout(8000)
+              p.goto(BASE+"member.html?token="+TOKEN,wait_until="load")
+              p.locator("#memberContent.visible").wait_for(state="visible")
+              require("QA-READY-001" in p.locator("#activeOrders").inner_text(),"fixture ready order absent")
+              require("QA-HISTORY-003" in p.locator("#recentOrders").inner_text(),"fixture history absent")
+              capture(p,"顧客会員証",f"member-{w}-fixture.png","member.html","本体役割画面／単一GETをローカル架空応答で代替、実認証・LINE未検証","#memberContent")
+             except Exception as e:fail(f"{w}/member",e)
+             finally:ctx.close()
+            browser.close()
+          try:
+           main()
+          except Exception as e:fail("preflight-or-browser",e)
+          finally:
+           # blocked requests are recorded without query strings, tokens or headers
+           unexpected=[r for r in manifest["requests"] if r["decision"]=="BLOCK"]
+           manifest["summary"]={"expected":22,"captured":len(manifest["screens"]),"blocked":len(unexpected),
+              "mock_get":sum(r["decision"]=="MOCK_FULFILL_NO_NETWORK" for r in manifest["requests"]),
+              "non_get_blocked":sum(r["method"]!="GET" for r in unexpected),
+              "errors":len(manifest["errors"]),"status":"REVIEW_REQUIRED"}
+           save()
+           if manifest["errors"] or len(manifest["screens"])!=22 or unexpected: sys.exit(1)
+          PY
+          python -m py_compile "$RUNNER_TEMP/cleaning-r3-capture.py"
+      - name: Capture within isolated network namespace (fail closed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Only the namespace is isolated. Do not change host firewall, browser policies or system networking.
+          # The runner account launches Chromium normally, with no secret environment passed through.
+          # No host networking fallback if namespace creation fails.
+          PYTHON_BIN="$(command -v python)"
+          sudo unshare --net -- bash -c '
+            set -euo pipefail
+            ip link set lo up
+            test "$(ip -o link show | wc -l)" -eq 1
+            ip -o link show lo >/dev/null
+            exec runuser -u "$1" -- env -i HOME="$2" PATH="$3" LANG=C.UTF-8 \
+              PLAYWRIGHT_BROWSERS_PATH="$4" \
+              "$5" "$6" "$7" "$8" "$9" "${10}"
+          ' bash "$(id -un)" "$HOME" "$PATH" "$HOME/.cache/ms-playwright" "$PYTHON_BIN" \
+            "$RUNNER_TEMP/cleaning-r3-capture.py" "$GITHUB_WORKSPACE/fixed-source" \
+            "$RUNNER_TEMP/cleaning-r3-evidence" "$GITHUB_SHA" "$GITHUB_RUN_ID" \
+            2>&1 | tee "$RUNNER_TEMP/cleaning-r3-evidence/browser.log"
+      - name: Upload isolated evidence only (after capture process exits)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cleaning-proposal-r3-capture
+          path: ${{ runner.temp }}/cleaning-r3-evidence/
+          if-no-files-found: warn
+          retention-days: 7
